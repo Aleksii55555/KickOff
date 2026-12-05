@@ -180,7 +180,7 @@ def test_search_rejects_impossible_values(args):
 
 def test_search_accepts_normal_arguments():
     result = call("search_free_slots", {"earliest_hour": "18", "date_from": None})
-    assert isinstance(result, list)  # "18" as text is fine, it becomes 18
+    assert result["results"]  # "18" as text is fine, it becomes 18
 
 
 def test_broken_json_from_the_ai_gives_an_error_not_a_crash():

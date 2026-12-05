@@ -38,7 +38,7 @@ Not used: `bggpt:4b` - no tool calling support in Ollama, too small for an agent
   Answers as structured output `{answer, sources[]}`; "not in the documents" instead of inventing.
 - [x] **Step 9** - Deadlines + notifications: background job every minute confirms full games,
   cancels expired ones, notifies all players. Bell icon in the UI.
-- [ ] **Step 10** - Agent behaviour: alternatives when nothing fits (other hour/day/field),
+- [ ] **Step 10** - Agent behaviour: alternatives when nothing fits (other hour/day/field) **[done]**,
   max 6 tool calls, shorter history (context management), caching.
 
 ### Phase 3 - Hardening (graded: security and cost)
