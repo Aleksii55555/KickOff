@@ -47,9 +47,9 @@ Not used: `bggpt:4b` - no tool calling support in Ollama, too small for an agent
   `tests/` with attack and edge-case questions that run automatically.
 
 ### Phase 4 - Finish
-- [ ] **Step 12** - README with run steps the jury can follow, Docker, data-flow diagram,
+- [ ] **Step 12** - README with run steps the jury can follow **[done]**, Docker, data-flow diagram **[done]**,
   backup demo recording, `DEFENSE.md` with answers: why this model, prompt injection,
-  cost of a typical request, limitations and next steps.
+  cost of a typical request, limitations and next steps **[done]**.
 
 ## After every step
 - Short explanation of the new code in `DEFENSE.md`, so every team member can defend it.
