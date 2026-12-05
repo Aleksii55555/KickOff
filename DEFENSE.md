@@ -575,13 +575,30 @@ text on every call, and the date, time and 7-day calendar go in a small system m
 the END (`clock_message`). The cost line shows how many tokens were cached:
 `2 AI calls, <input> input (<cached> cached) + <output> output tokens`.
 
-**Measured** (`py measure_cost.py --full` = before, `py measure_cost.py` = after; same 5
-questions, the 5th is the follow-up "А в неделя вечер има ли свободно игрище?"):
+**Measured** with `py measure_cost.py`, a fair A/B test. The AI answers differently every time, so
+two separate conversations cannot be compared. Instead we build ONE conversation of 4 questions
+(free slots on Friday, "а в събота?", studs in Лозенец, my bookings), copy it, and send the SAME
+follow-up on both copies: "А в понеделник вечер има ли свободно игрище?". Monday was not searched
+before, so both versions must search (2 AI calls each). The only difference is the shortening.
 
-| | Input tokens of the follow-up | Cached | Cost |
-|---|---|---|---|
-| Before (whole history) | TODO | TODO | TODO |
-| After (shorter history + caching) | TODO | TODO | TODO |
+| | Input tokens of the follow-up | Cached | AI calls | Cost |
+|---|---|---|---|---|
+| A - whole history (before) | 8,160 | 5,376 | 2 | $0.00099 |
+| B - shorter history (after) | 5,482 | 3,072 | 2 | $0.00089 |
+
+**33% fewer input tokens**, and the difference grows with every new question, because A keeps
+every old tool result forever. The cost fell less (about 10%) for two reasons: in A more tokens were
+cached (cached tokens cost half), and in this run B happened to write a longer answer (489 vs 278
+output tokens; output tokens are the expensive ones).
+
+**Why it matters even more on the free tier:** Groq's free tier allows 8,000 tokens PER MINUTE.
+With the whole history, ONE follow-up question (8,160 tokens) is already over that limit. During
+an earlier measurement this caused many "rate limit" retries and finally a failed answer. With the
+shorter history the same question fits.
+
+**Caching works:** with the system prompt now the same on every call, 31-68% of the input tokens of
+each turn were cached in this run (e.g. turn 2: 4,096 of 6,052). We did not measure the old prompt
+(clock at the start) separately, so we do not claim a number for "before".
 
 **Limitation.** If the user refers to a detail that was only in an old tool result (e.g. "the
 third slot from the first list"), the AI no longer has it and searches again. That costs one
