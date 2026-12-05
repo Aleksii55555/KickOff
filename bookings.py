@@ -49,20 +49,23 @@ def _default_dates(date_from, date_to):
 
 
 def search_free_slots(date_from=None, date_to=None, earliest_hour=0, latest_hour=23, field_name=None,
-                      limit=MAX_RESULTS):
+                      players=None, limit=MAX_RESULTS):
     """Find free slots to book a WHOLE field.
 
     date_from, date_to: 'YYYY-MM-DD' (both included). Optional.
     earliest_hour, latest_hour: only slots that START between these hours.
     field_name: optional, part of the field's name OR address,
                 e.g. 'Mladost', 'Младост' or 'люлин'.
+    players: optional, how many people will play. Fields that are too small
+             are not shown (12 players do not fit on a field for 10).
     """
     date_from, date_to = _default_dates(date_from, date_to)
     now = datetime.now().strftime(TIME_FORMAT)
 
     sql = """
         SELECT slots.id AS slot_id, fields.name AS field, fields.address,
-               slots.start_time, slots.end_time, fields.price_per_hour AS price
+               slots.start_time, slots.end_time, fields.price_per_hour AS price,
+               fields.capacity
         FROM slots
         JOIN fields ON fields.id = slots.field_id
         WHERE slots.status = 'free'
@@ -79,6 +82,10 @@ def search_free_slots(date_from=None, date_to=None, earliest_hour=0, latest_hour
         search = f"%{to_latin(field_name)}%"
         sql += " AND (TO_LATIN(fields.name) LIKE ? OR TO_LATIN(fields.address) LIKE ?)"
         params += [search, search]
+
+    if players:
+        sql += " AND fields.capacity >= ?"
+        params.append(players)
 
     sql += " ORDER BY slots.start_time LIMIT ?"
     params.append(limit)
@@ -209,16 +216,30 @@ def _closest(candidates, request, field_name=None):
     return [item for _, _, item in scored[:MAX_ALTERNATIVES]]
 
 
-def find_free_slots(date_from=None, date_to=None, earliest_hour=0, latest_hour=23, field_name=None):
+def largest_field_capacity():
+    conn = get_connection()
+    capacity = conn.execute("SELECT MAX(capacity) FROM fields").fetchone()[0]
+    conn.close()
+    return capacity or 0
+
+
+def find_free_slots(date_from=None, date_to=None, earliest_hour=0, latest_hour=23, field_name=None,
+                    players=None):
     """search_free_slots for the AI: if nothing matches, add the closest alternatives."""
-    results = search_free_slots(date_from, date_to, earliest_hour, latest_hour, field_name)
+    if players and players > largest_field_capacity():
+        return {"results": [], "alternatives": [],
+                "note": f"No field is big enough for {players} players: the biggest takes "
+                        f"{largest_field_capacity()}. Suggest splitting into two games."}
+
+    results = search_free_slots(date_from, date_to, earliest_hour, latest_hour, field_name, players)
     if results:
         return {"results": results}
 
     request = {"date_from": date_from, "date_to": date_to,
                "earliest_hour": earliest_hour, "latest_hour": latest_hour}
     # Wider hours and days, and ALL fields (another field is also an alternative).
-    candidates = search_free_slots(**_wider_search(**request), limit=CANDIDATES)
+    # Alternatives must fit the group too: a smaller field is never an alternative.
+    candidates = search_free_slots(**_wider_search(**request), players=players, limit=CANDIDATES)
     alternatives = _closest(candidates, request, field_name)
     return {
         "results": [],
