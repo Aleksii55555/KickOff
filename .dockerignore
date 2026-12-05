@@ -1,0 +1,13 @@
+# Secrets never go into the image.
+.env
+# Built inside the container (database + rules index).
+data/
+# Not needed to run the app.
+.git/
+.gitignore
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+slides.pdf

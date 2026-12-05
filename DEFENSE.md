@@ -575,13 +575,30 @@ text on every call, and the date, time and 7-day calendar go in a small system m
 the END (`clock_message`). The cost line shows how many tokens were cached:
 `2 AI calls, <input> input (<cached> cached) + <output> output tokens`.
 
-**Measured** (`py measure_cost.py --full` = before, `py measure_cost.py` = after; same 5
-questions, the 5th is the follow-up "А в неделя вечер има ли свободно игрище?"):
+**Measured** with `py measure_cost.py`, a fair A/B test. The AI answers differently every time, so
+two separate conversations cannot be compared. Instead we build ONE conversation of 4 questions
+(free slots on Friday, "а в събота?", studs in Лозенец, my bookings), copy it, and send the SAME
+follow-up on both copies: "А в понеделник вечер има ли свободно игрище?". Monday was not searched
+before, so both versions must search (2 AI calls each). The only difference is the shortening.
 
-| | Input tokens of the follow-up | Cached | Cost |
-|---|---|---|---|
-| Before (whole history) | TODO | TODO | TODO |
-| After (shorter history + caching) | TODO | TODO | TODO |
+| | Input tokens of the follow-up | Cached | AI calls | Cost |
+|---|---|---|---|---|
+| A - whole history (before) | 8,160 | 5,376 | 2 | $0.00099 |
+| B - shorter history (after) | 5,482 | 3,072 | 2 | $0.00089 |
+
+**33% fewer input tokens**, and the difference grows with every new question, because A keeps
+every old tool result forever. The cost fell less (about 10%) for two reasons: in A more tokens were
+cached (cached tokens cost half), and in this run B happened to write a longer answer (489 vs 278
+output tokens; output tokens are the expensive ones).
+
+**Why it matters even more on the free tier:** Groq's free tier allows 8,000 tokens PER MINUTE.
+With the whole history, ONE follow-up question (8,160 tokens) is already over that limit. During
+an earlier measurement this caused many "rate limit" retries and finally a failed answer. With the
+shorter history the same question fits.
+
+**Caching works:** with the system prompt now the same on every call, 31-68% of the input tokens of
+each turn were cached in this run (e.g. turn 2: 4,096 of 6,052). We did not measure the old prompt
+(clock at the start) separately, so we do not claim a number for "before".
 
 **Limitation.** If the user refers to a detail that was only in an old tool result (e.g. "the
 third slot from the first list"), the AI no longer has it and searches again. That costs one
@@ -640,3 +657,68 @@ results, not only the AI's words:
 **Tests without the AI (`tests/test_guardrails.py`):** length limits at the edge (500 OK,
 501 rejected), the rate limit per user and its reset after a minute (with a fake clock),
 rejected messages not counting, leak detection, and that the field list is not a "leak".
+
+---
+
+## Step 12 (part B): Docker and the demo
+
+**Why Docker.** The jury (or a new team member) runs the whole app with ONE command,
+`docker compose up --build`, without installing Python or the right package versions.
+
+**What is where:**
+
+| Part | Where it runs | Why |
+|---|---|---|
+| Website (Streamlit) + database + rules index | in the container | everything our code needs, the same on every PC |
+| Ollama with `bge-m3` | on the host computer | a 1.2 GB model; it may use the GPU; the user may already have it. The container reaches it at `http://host.docker.internal:11434` (`OLLAMA_URL`) |
+| Groq (the chat model) | in the cloud | the key comes from `.env` at start |
+
+**The key is never in the image.** `.env` is in `.dockerignore`, so it is not copied into the
+image; `docker-compose.yml` passes it to the container when it starts (`env_file`). If you
+share the image, you do not share the key. Without `.env` the site still starts and shows
+"Wrong or missing GROQ_API_KEY", like outside Docker.
+
+**Data survives a restart.** The database and the Chroma index live in the volume
+`kickoff-data`. On the first start the container runs `seed.py` (only if there is no
+database yet); on the first rules question it builds the index once.
+
+**Faster rebuilds.** The Dockerfile copies `requirements.txt` and installs the packages
+BEFORE copying our code. Docker caches that layer, so changing the code does not reinstall
+Chroma and Streamlit.
+
+**A real bug Docker found.** On Windows the index was rebuilt by deleting the collection
+and creating it again under the same name. In the Linux container that failed with
+"Collection does not exist": Chroma does not reliably allow re-creating a name right after
+deleting it. Fix: every version of the documents gets its own collection,
+`field_rules_<hash>`. Documents changed -> a new name -> build it, then delete the old ones.
+Nothing is ever re-created under the same name.
+
+**Checked:** the image builds; `.env` is not in it; the website answers on port 8501; the
+rules search works from the container through the host's Ollama (index built on the first
+question, reused on the second and after a restart); `python -m pytest` passes inside the
+container.
+
+**Demo.** `DEMO.md` is the step-by-step script (about 7 minutes) with exact messages,
+what to point out, and what to do if Groq or Ollama fails. The backup video is recorded
+after everything is merged.
+
+---
+
+## Fix: the AI announced a card it never made
+
+**Found by Programmer A in a live test.** For "Ние сме 12, ...утре вечер след 19?" the AI listed
+the free fields and ended with "Ще подготвя резервация за първия вариант… cardReady." The user had
+not asked to book and no propose tool was called, so no card existed and nothing changed in the
+data. But the text promised a card that never came.
+
+**Cause: our own prompt.** It said "After proposing, say briefly that the card is ready." The model
+took the second half as a habit for every answer about free slots.
+
+**Fix (system prompt in `assistant.py`):**
+- Call a `propose_...` tool ONLY when the user clearly asks to book, join, create or cancel.
+  After a search, do not offer or announce a booking.
+- Say that a card is ready ONLY if a `propose_...` tool returned an `action_id` in THIS turn.
+  Otherwise never mention a card.
+
+The data was never at risk: the server creates cards only through the propose tools and books only
+after Confirm. This was a wrong TEXT, and wrong text damages trust too.

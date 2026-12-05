@@ -1,0 +1,24 @@
+# Run:  docker compose up --build    ->  http://localhost:8501
+services:
+  kickoff:
+    build: .
+    ports:
+      - "8501:8501"
+    # GROQ_API_KEY and GROQ_MODEL come from your .env file (never baked into the image).
+    # Without .env the site still starts and shows "Wrong or missing GROQ_API_KEY".
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Ollama runs on the host computer, not in the container.
+      OLLAMA_URL: http://host.docker.internal:11434
+    extra_hosts:
+      # Makes host.docker.internal work on Linux too (Docker Desktop has it already).
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # The database and the rules index survive a restart of the container.
+      - kickoff-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  kickoff-data:
