@@ -16,6 +16,7 @@ else's bookings.
 import json
 
 from bookings import get_my_bookings, search_free_slots, search_open_games
+from rag import SEARCH_RULES_TOOL, search_rules
 
 # Arguments that several tools share.
 DATE_AND_HOUR_ARGS = {
@@ -66,6 +67,7 @@ TOOLS = [
             "parameters": {"type": "object", "properties": {}, "required": []},
         },
     },
+    SEARCH_RULES_TOOL,  # written in rag.py
 ]
 
 
@@ -85,6 +87,8 @@ def run_tool(name, arguments_json, user_id):
             result = search_open_games(**args)
         elif name == "get_my_bookings":
             result = get_my_bookings(user_id)  # user_id from the program, NOT from the AI
+        elif name == "search_rules":
+            result = search_rules(**args)
         else:
             result = {"error": f"Unknown tool: {name}"}
 

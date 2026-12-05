@@ -115,3 +115,19 @@ official Bulgarian transliteration table, and is used ONLY for comparing. We reg
 it in SQLite (`conn.create_function("TO_LATIN", 1, to_latin)`) and compare
 `TO_LATIN(fields.name) LIKE '%lozenets%'`. So "Лозенец", "лозенец", "ЛОЗЕНЕЦ" and
 "Lozenets" all find the field. This is done in code - we do not rely on the AI.
+
+---
+
+## Step 0: shared setup for working in parallel
+
+From step 5 two people work at the same time. To avoid editing the same files:
+- **Every file has one owner.** The booking backend (`actions.py`, `tools.py`, `bookings.py`,
+  `database.py`) and the AI/website part (`assistant.py`, `llm.py`, `app.py`, `rag.py`) are separate.
+- **Agreed function names.** `app.py` already calls `show_cards`, `show_bell` and
+  `start_background_jobs` from `ui_parts.py`, and `tools.py` already calls `search_rules` from
+  `rag.py`. They start as empty stubs and are filled in later, without touching the other files.
+- **Tests on a temporary database.** `tests/conftest.py` sets `KICKOFF_DB` to a temporary file
+  before anything is imported, and seeds fresh data before every test. The real `data/kickoff.db`
+  is never touched.
+- **The app starts without a key.** Missing `GROQ_API_KEY` -> the first question shows a clear
+  message, instead of a crash at start-up.

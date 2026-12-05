@@ -33,8 +33,11 @@ PRICE_OUTPUT_PER_MILLION = 0.60
 
 # max_retries=0: we do the retries ourselves below, so we can see and
 # explain exactly what happens.
+# If the key is missing we still create the client (with a fake key), so the
+# app starts and the first question shows "Wrong or missing GROQ_API_KEY"
+# instead of crashing at start-up.
 client = groq.Groq(
-    api_key=os.getenv("GROQ_API_KEY"),
+    api_key=os.getenv("GROQ_API_KEY") or "missing-key",
     timeout=TIMEOUT_SECONDS,
     max_retries=0,
 )
