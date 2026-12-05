@@ -36,7 +36,7 @@ Not used: `bggpt:4b` - no tool calling support in Ollama, too small for an agent
 - [ ] **Step 8** - RAG: Bulgarian documents for each field -> chunks -> `bge-m3` embeddings ->
   Chroma with metadata (field, document, section) -> `search_rules`.
   Answers as structured output `{answer, sources[]}`; "not in the documents" instead of inventing.
-- [ ] **Step 9** - Deadlines + notifications: background job every minute confirms full games,
+- [x] **Step 9** - Deadlines + notifications: background job every minute confirms full games,
   cancels expired ones, notifies all players. Bell icon in the UI.
 - [ ] **Step 10** - Agent behaviour: alternatives when nothing fits (other hour/day/field),
   max 6 tool calls, shorter history (context management), caching.
@@ -65,6 +65,8 @@ Not used: `bggpt:4b` - no tool calling support in Ollama, too small for an agent
 - `assistant.py` - system prompt + tool calling loop (shared by the terminal and the website)
 - `chat.py` - terminal chat: `py chat.py`
 - `app.py` - website: `py -m streamlit run app.py` -> http://localhost:8501
+- `notifications.py` - notifications for the 🔔 bell (saved in the same transaction as the change)
+- `scheduler.py` - every minute: confirms full games, cancels expired ones (`py scheduler.py` runs it alone)
 - `ui_parts.py` - booking parts of the website (cards, bell, background job), called from `app.py`
 - `rag.py` - search in the fields' documents (step 8)
 - `tests/` - automatic tests: `py -m pytest`

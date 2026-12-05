@@ -5,13 +5,19 @@ confirmation cards, the notifications bell and the background job.
 app.py calls these functions, so the backend can grow without changing app.py.
 
 - show_cards            -> step 5
-- show_bell             -> step 9 (stub for now)
-- start_background_jobs -> step 9 (stub for now)
+- show_bell             -> step 9
+- start_background_jobs -> step 9
 """
+
+import threading
 
 import streamlit as st
 
 from actions import confirm_action, list_pending, reject_action
+from notifications import get_notifications, mark_all_read, unread_count
+from scheduler import run_forever
+
+BELL_REFRESH_SECONDS = 30
 
 
 def show_cards(user_id, on_result):
@@ -50,7 +56,48 @@ def show_cards(user_id, on_result):
 
 def show_bell(user_id):
     """Draw 🔔 with the number of unread notifications and the list (sidebar)."""
+    _bell(user_id)
+
+
+# A "fragment" is a part of the page that Streamlit redraws on its own every
+# 30 seconds, without the user clicking anything. So when the background job
+# cancels a game, the bell updates by itself.
+@st.fragment(run_every=BELL_REFRESH_SECONDS)
+def _bell(user_id):
+    count = unread_count(user_id)
+    items = get_notifications(user_id)
+
+    # A small pop-up for notifications that arrived while the page was open.
+    seen_key = f"bell_last_seen_{user_id}"
+    newest = items[0]["id"] if items else 0
+    if seen_key in st.session_state:
+        for item in reversed(items):
+            if item["id"] > st.session_state[seen_key] and not item["is_read"]:
+                st.toast(item["text"], icon="🔔")
+    st.session_state[seen_key] = newest
+
+    title = f"🔔 Notifications ({count} new)" if count else "🔔 Notifications"
+    with st.expander(title, expanded=count > 0):
+        if not items:
+            st.caption("No notifications yet.")
+        for item in items:
+            marker = "🆕 " if not item["is_read"] else ""
+            st.markdown(f"{marker}{item['text']}")
+            st.caption(item["created_at"])
+        if count:
+            st.button("Mark all as read", key=f"read_all_{user_id}",
+                      on_click=mark_all_read, args=(user_id,))
+
+
+@st.cache_resource
+def _deadline_thread():
+    """st.cache_resource runs this only ONCE per server, not on every rerun,
+    so there is always exactly one background thread."""
+    thread = threading.Thread(target=run_forever, name="kickoff-deadlines", daemon=True)
+    thread.start()
+    return thread
 
 
 def start_background_jobs():
     """Start the every-minute deadline job once per server. Safe on every rerun."""
+    _deadline_thread()
