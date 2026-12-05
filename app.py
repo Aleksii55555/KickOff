@@ -23,6 +23,7 @@ import streamlit as st
 from assistant import stream_assistant
 from database import get_connection
 from llm import LLMError, Usage
+from rag import collect_sources, format_source
 
 from ui_parts import show_bell, show_cards, start_background_jobs
 
@@ -80,14 +81,26 @@ def add_message(text):
 st.title("⚽ KickOff")
 st.caption(f"AI assistant for booking football fields · you are **{users[user_id]}**")
 
+def show_sources(turn_messages):
+    """Under an answer: the documents it is based on (from our rules search)."""
+    sources = collect_sources(turn_messages)
+    if sources:
+        st.caption("📄 Sources: " + " | ".join(format_source(source) for source in sources))
+
+
 # 1. Show the conversation so far (only user questions and AI answers).
 #    It also contains the tool calls and tool results, which the AI needs but
 #    we do not show on the page.
-for message in messages:
+turn_start = 0  # where the current turn (user question + everything after it) starts
+for index, message in enumerate(messages):
+    if message["role"] == "user":
+        turn_start = index
     is_text = message["role"] in ("user", "assistant") and not message.get("tool_calls")
     if is_text:
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
+            if message["role"] == "assistant":
+                show_sources(messages[turn_start:index + 1])
 
 # 2. Wait for a new message from the user.
 user_text = st.chat_input("E.g. We are 12, any free field on Friday evening?")
@@ -108,6 +121,7 @@ if user_text:
             with st.spinner("Searching..."):
                 first_piece = next(stream, "")
             st.write_stream(itertools.chain([first_piece], stream))
+            show_sources(messages[length_before:])
         except LLMError as error:
             # A problem we know how to explain (rate limit, timeout, wrong key...)
             st.error(str(error))

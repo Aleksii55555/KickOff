@@ -492,3 +492,56 @@ clear message "Wrong or missing GROQ_API_KEY".
 **Tests.** `tests/test_streaming.py` uses a fake Groq client (no key, no internet): text
 in pieces, tool call pieces glued together, token counts from the last chunk, retry
 before any text, NO retry after text was shown, and the full tool loop.
+
+---
+
+## Step 8: field rules from documents (RAG, `rag.py`)
+
+**The problem.** Every field has its own rules: shoes, cancellation and refunds, parking,
+showers. They are too long to put in the system prompt on every request (cost!), and the
+AI must not invent them. So the AI gets ONLY the few parts that are about the question.
+
+**The documents (`docs/`).** In Bulgarian, one folder per field with 4 documents (internal
+rules; cancellation and refunds; shoes and equipment; amenities and how to get there), plus
+the general KickOff rules. The fields are deliberately different, so the demo shows real
+search: studs are allowed only in Спорт Парк Лозенец; free cancellation is 24h in Младост,
+48h in Лозенец, 12h in Люлин (voucher after that); only Люлин has no showers.
+Field names are exactly as in `seed.py`, and a test checks that.
+
+**How the search works:**
+1. **Chunks = sections.** Each `## section` is one chunk. A section is about one topic,
+   so it is a natural piece to find and to cite. 13 documents -> 69 sections.
+2. **Embeddings.** Each chunk becomes a vector of 1024 numbers that describes its meaning.
+   Model: `bge-m3` through Ollama on our own PC: free, understands Bulgarian, and the
+   documents never leave the computer. Before embedding we put the field, document and
+   section name in front of the text, so "шипове в Лозенец" also matches on the field.
+3. **Chroma** (`data/chroma`) stores the vectors with metadata (field, document, section)
+   and returns the closest chunks (cosine similarity). With `field_name` we filter by
+   metadata: only that field's documents + the general KickOff rules.
+4. **"Not in the documents".** If even the best chunk scores below 0.55, we return
+   `found: false`. We chose 0.55 by trying real questions: real ones scored 0.57-0.72,
+   off-topic ones ("столицата на Франция", "треньорът", "масаж") 0.30-0.53.
+   Honest limitation: "Има ли басейн?" scores 0.59, because "pool" is close in meaning to
+   "showers". So the threshold is only the first filter. The second one: the tool
+   description and the system prompt tell the AI to answer ONLY from the returned text,
+   and to say "not in the documents" if that text does not answer the question.
+
+**Index built once.** Embedding 69 sections takes a few seconds, so we do it once. We keep a
+SHA-256 hash of all document files in the collection's metadata. On every search we compare
+it: same hash -> use the index; different -> rebuild it. Editing a document is enough.
+
+**Structured output `{found, answer, sources[]}`.** The tool returns the found text and a
+list of sources. The website shows the sources under the answer ("📄 Sources: ...") and the
+terminal prints them. Important: the sources come from OUR search result, not from the AI's
+text, so the AI cannot invent a source. We kept the AI's answer itself as normal text, so
+streaming (step 6) still works.
+
+**Ollama not running.** `search_rules` returns a clear message ("Ollama is not running at
+...") instead of crashing, and the AI tells the user. The rest of the app keeps working.
+`OLLAMA_URL` can be changed (Docker uses `http://host.docker.internal:11434`).
+
+**Tests (`tests/test_rag.py`).** Without Ollama: field names match `seed.py`, splitting into
+sections, the hash changes when a document changes, field matching, sources only from
+`search_rules`, and a clear message when Ollama is down. With Ollama (skipped otherwise, on
+a temporary index): "Може ли с шипове?" finds Лозенец's shoe rules, the field filter works,
+off-topic questions get "not in the documents".
