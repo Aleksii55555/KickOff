@@ -640,3 +640,47 @@ results, not only the AI's words:
 **Tests without the AI (`tests/test_guardrails.py`):** length limits at the edge (500 OK,
 501 rejected), the rate limit per user and its reset after a minute (with a fake clock),
 rejected messages not counting, leak detection, and that the field list is not a "leak".
+
+---
+
+## Step 12 (part B): Docker and the demo
+
+**Why Docker.** The jury (or a new team member) runs the whole app with ONE command,
+`docker compose up --build`, without installing Python or the right package versions.
+
+**What is where:**
+
+| Part | Where it runs | Why |
+|---|---|---|
+| Website (Streamlit) + database + rules index | in the container | everything our code needs, the same on every PC |
+| Ollama with `bge-m3` | on the host computer | a 1.2 GB model; it may use the GPU; the user may already have it. The container reaches it at `http://host.docker.internal:11434` (`OLLAMA_URL`) |
+| Groq (the chat model) | in the cloud | the key comes from `.env` at start |
+
+**The key is never in the image.** `.env` is in `.dockerignore`, so it is not copied into the
+image; `docker-compose.yml` passes it to the container when it starts (`env_file`). If you
+share the image, you do not share the key. Without `.env` the site still starts and shows
+"Wrong or missing GROQ_API_KEY", like outside Docker.
+
+**Data survives a restart.** The database and the Chroma index live in the volume
+`kickoff-data`. On the first start the container runs `seed.py` (only if there is no
+database yet); on the first rules question it builds the index once.
+
+**Faster rebuilds.** The Dockerfile copies `requirements.txt` and installs the packages
+BEFORE copying our code. Docker caches that layer, so changing the code does not reinstall
+Chroma and Streamlit.
+
+**A real bug Docker found.** On Windows the index was rebuilt by deleting the collection
+and creating it again under the same name. In the Linux container that failed with
+"Collection does not exist": Chroma does not reliably allow re-creating a name right after
+deleting it. Fix: every version of the documents gets its own collection,
+`field_rules_<hash>`. Documents changed -> a new name -> build it, then delete the old ones.
+Nothing is ever re-created under the same name.
+
+**Checked:** the image builds; `.env` is not in it; the website answers on port 8501; the
+rules search works from the container through the host's Ollama (index built on the first
+question, reused on the second and after a restart); `python -m pytest` passes inside the
+container.
+
+**Demo.** `DEMO.md` is the step-by-step script (about 7 minutes) with exact messages,
+what to point out, and what to do if Groq or Ollama fails. The backup video is recorded
+after everything is merged.
