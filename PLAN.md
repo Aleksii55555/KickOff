@@ -64,11 +64,15 @@ Not used: `bggpt:4b` - no tool calling support in Ollama, too small for an agent
 - `assistant.py` - system prompt + tool calling loop (shared by the terminal and the website)
 - `chat.py` - terminal chat: `py chat.py`
 - `app.py` - website: `py -m streamlit run app.py` -> http://localhost:8501
+- `ui_parts.py` - booking parts of the website (cards, bell, background job), called from `app.py`
+- `rag.py` - search in the fields' documents (step 8)
+- `tests/` - automatic tests: `py -m pytest`
 - `DEFENSE.md` - explanations and answers for the defence
 
 ## Setup
 1. `py -m pip install -r requirements.txt`
 2. Copy `.env.example` to `.env` and put your keys in it
 3. `py seed.py` (creates the database)
+4. `py -m pytest` (runs the tests on a temporary database)
 
 Note: use `py`, not `python` - on this PC `python` is a different Python without pip.

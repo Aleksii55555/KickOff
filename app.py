@@ -16,12 +16,16 @@ import streamlit as st
 
 from assistant import ask_assistant
 from llm import LLMError, Usage
+from ui_parts import show_bell, show_cards, start_background_jobs
 
 CURRENT_USER_ID = 1  # "Alex" - a user switcher comes later
 
 st.set_page_config(page_title="KickOff", page_icon="⚽")
 st.title("⚽ KickOff")
 st.caption("AI assistant for booking football fields")
+
+# The every-minute job for game deadlines (started only once per server).
+start_background_jobs()
 
 # The conversation, kept between runs. It also contains the tool calls and
 # tool results, which the AI needs but we do not show on the page.
@@ -30,6 +34,16 @@ if "messages" not in st.session_state:
 
 if st.button("New chat"):
     st.session_state.messages = []
+
+
+def add_message(text):
+    """Add a message from the system (e.g. "✅ Booked: ...") to the chat,
+    so the user sees it and the AI knows about it in the next turn."""
+    st.session_state.messages.append({"role": "assistant", "content": text})
+
+
+with st.sidebar:
+    show_bell(CURRENT_USER_ID)
 
 # 1. Show the conversation so far (only user questions and AI answers).
 for message in st.session_state.messages:
@@ -65,3 +79,7 @@ if user_text:
 
     # Cost of this answer, small and grey under the chat.
     st.caption(f"💰 {usage.summary()}")
+
+# 3. Cards waiting for Confirm / Cancel - last, so a card the AI just
+#    proposed appears under its answer.
+show_cards(CURRENT_USER_ID, add_message)

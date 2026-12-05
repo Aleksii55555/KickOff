@@ -12,7 +12,8 @@ so we can compare times with < and > directly in SQL.
 import os
 import sqlite3
 
-DB_PATH = os.path.join(os.path.dirname(__file__), "data", "kickoff.db")
+# The tests set KICKOFF_DB to a temporary file, so they never touch the real data.
+DB_PATH = os.getenv("KICKOFF_DB") or os.path.join(os.path.dirname(__file__), "data", "kickoff.db")
 
 # Official Bulgarian transliteration (the law from 2009): Cyrillic -> Latin.
 BG_TO_LATIN = {
@@ -43,7 +44,9 @@ def get_connection():
     instead of by position: row[1].
     """
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    # timeout=10: if another connection is writing at this moment (e.g. the
+    # background job), wait up to 10 seconds instead of failing at once.
+    conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     # Make our Python function to_latin() usable inside SQL as TO_LATIN(...)
@@ -97,6 +100,7 @@ CREATE TABLE IF NOT EXISTS bookings (
     slot_id   INTEGER NOT NULL REFERENCES slots(id),
     game_id   INTEGER REFERENCES games(id),
     seats     INTEGER NOT NULL,
+    price     REAL NOT NULL DEFAULT 0,          -- BGN, always taken from the database
     status    TEXT NOT NULL DEFAULT 'active'   -- 'active' / 'cancelled'
 );
 
@@ -105,10 +109,11 @@ CREATE TABLE IF NOT EXISTS pending_actions (
     id          TEXT PRIMARY KEY,       -- random id
     user_id     INTEGER NOT NULL REFERENCES users(id),
     action      TEXT NOT NULL,          -- e.g. 'book_field'
-    params      TEXT NOT NULL,          -- JSON text
+    params      TEXT NOT NULL,          -- JSON text, e.g. {"slot_id": 5}
+    card        TEXT NOT NULL,          -- JSON text: what the website shows on the card
     created_at  TEXT NOT NULL,
     expires_at  TEXT NOT NULL,
-    status      TEXT NOT NULL DEFAULT 'pending'  -- 'pending' / 'done' / 'rejected' / 'expired'
+    status      TEXT NOT NULL DEFAULT 'pending'  -- 'pending' / 'done' / 'rejected' / 'expired' / 'failed'
 );
 
 CREATE TABLE IF NOT EXISTS notifications (
