@@ -444,3 +444,51 @@ The booking and monthly numbers are estimates from the measured question. What k
 5. Prices in euro, and bookings longer than one hour.
 6. A page for field owners to upload their own documents and opening hours.
 7. A fixed set of test questions to measure answer quality and cost after every change.
+## Step 6: streaming answers and user switcher
+
+**Streaming (`llm.py` -> `stream_model`).** We call Groq with `stream=True`. The answer
+comes in small chunks, and we pass every piece of text on immediately, so the user sees
+the answer being written instead of waiting several seconds for all of it.
+`stream_model` is a Python *generator*: it `yield`s the text pieces and, at the end,
+`return`s the whole message (`message = yield from stream_model(...)`).
+
+**Tool calls arrive in pieces too.** The first chunk of a tool call has its `id` and
+`name`, the next chunks add parts of the arguments JSON (`'{"date_from": '`, then
+`'"2026-12-06"}'`). Every piece has an `index`, so we glue the pieces together by index.
+Only after the stream ends do we have complete tool calls that we can run.
+
+**Token counts.** In streaming mode there is no `response.usage`. Groq sends the token
+counts in the LAST chunk (`x_groq.usage`), and we add them to `Usage` from there, so the
+cost under each answer still works.
+
+**Retries with streaming.** If the call fails BEFORE any text was shown (rate limit,
+timeout, broken tool call), we wait and try again, like in step 3. If it fails in the
+MIDDLE of the text, we cannot take back what the user already saw, so we stop with a
+clear `LLMError` and the failed turn is removed from the conversation.
+The error-to-message logic is now one function (`_classify`), used for every error.
+
+**`assistant.py`.** `stream_assistant(messages, usage, user_id)` is the tool calling loop
+as a generator: it runs the tools, and yields the text of the answer as it comes.
+`ask_assistant` simply joins all pieces (`"".join(...)`), for the tests and anywhere we
+do not need live text. The logic is still written once.
+
+**Website.** `st.write_stream` draws the text as it arrives. While the AI is still running
+tools (no text yet) a spinner is shown.
+
+**User switcher.** There is no login in this prototype; the sidebar has a "You are"
+switcher with the users from the `users` table. Important for security: `user_id` is
+chosen by OUR program (the switcher), never by the AI. The tools get it from
+`run_tool(..., user_id)`, so Мария can only see Мария's bookings, whatever she types.
+Every user has their own conversation (`st.session_state.conversations[user_id]`), so
+switching users does not mix the chats.
+
+**Terminal.** `py chat.py 2` starts the chat as user 2 (Мария). Without a number it is
+user 1. A wrong id gives a clear message, not a crash.
+
+**No API key.** Without `GROQ_API_KEY` the Groq client could not even be created and the
+app crashed on start. Now it starts with a fake key, and the first question gets the
+clear message "Wrong or missing GROQ_API_KEY".
+
+**Tests.** `tests/test_streaming.py` uses a fake Groq client (no key, no internet): text
+in pieces, tool call pieces glued together, token counts from the last chunk, retry
+before any text, NO retry after text was shown, and the full tool loop.

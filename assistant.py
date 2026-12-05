@@ -20,7 +20,7 @@ import sys
 from datetime import datetime, timedelta
 
 from database import get_connection
-from llm import call_model
+from llm import stream_model
 from tools import TOOLS, run_tool
 
 MAX_TOOL_CALLS = 6
@@ -81,8 +81,11 @@ Rules:
 - Keep answers short. Do not translate field names and addresses."""
 
 
-def ask_assistant(messages, usage, user_id):
-    """Run one turn: call the AI, run tools if needed, return the final text.
+NO_ANSWER = "Sorry, I could not prepare an answer. Please try again."
+
+
+def stream_assistant(messages, usage, user_id):
+    """Run one turn and yield the answer text piece by piece, as the AI writes it.
 
     messages: the conversation so far (the new user message is already in it).
               The answer and the tool calls are added to it.
@@ -92,7 +95,9 @@ def ask_assistant(messages, usage, user_id):
     tool_calls_used = 0
 
     while True:
-        message = call_model(
+        # `yield from` passes every text piece on to whoever shows it
+        # (the website or the terminal) and then gives us the whole message.
+        message = yield from stream_model(
             [{"role": "system", "content": system_prompt()}] + messages,
             TOOLS,
             usage,
@@ -100,28 +105,34 @@ def ask_assistant(messages, usage, user_id):
         )
 
         # Case 1: no tools requested -> this is the final answer.
-        if not message.tool_calls:
-            answer = message.content or "Sorry, I could not prepare an answer. Please try again."
+        if not message["tool_calls"]:
+            answer = message["content"]
+            if not answer:
+                answer = NO_ANSWER
+                yield answer
             messages.append({"role": "assistant", "content": answer})
-            return answer
+            return
 
         # Case 2: the AI wants tools. First save its request in the history.
         messages.append({
             "role": "assistant",
-            "content": message.content or "",
-            "tool_calls": [
-                {
-                    "id": call.id,
-                    "type": "function",
-                    "function": {"name": call.function.name, "arguments": call.function.arguments},
-                }
-                for call in message.tool_calls
-            ],
+            "content": message["content"],
+            "tool_calls": message["tool_calls"],
         })
 
         # Then run every requested tool and add its result.
-        for call in message.tool_calls:
+        for call in message["tool_calls"]:
             tool_calls_used += 1
-            print(f"   [tool] {call.function.name}({call.function.arguments})")
-            result = run_tool(call.function.name, call.function.arguments, user_id)
-            messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
+            name = call["function"]["name"]
+            arguments = call["function"]["arguments"]
+            print(f"   [tool] {name}({arguments})")
+            result = run_tool(name, arguments, user_id)
+            messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
+
+
+def ask_assistant(messages, usage, user_id):
+    """The same turn as stream_assistant, but returns the whole answer at once.
+
+    Used by tests and anywhere we do not need the text to appear live.
+    """
+    return "".join(stream_assistant(messages, usage, user_id))
