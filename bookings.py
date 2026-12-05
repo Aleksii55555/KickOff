@@ -1,8 +1,9 @@
 """
 bookings.py - functions that READ data about fields, slots and games.
 
-Later (step 2) the AI will call these functions as "tools".
+The AI calls these functions as "tools".
 They only read - they never change anything in the database.
+(Changes are in actions.py and always need the user's Confirm.)
 
 Every function returns a list of plain dictionaries, because that is easy
 to turn into JSON and send to the AI.
@@ -92,7 +93,8 @@ def search_open_games(players=1, date_from=None, date_to=None, earliest_hour=0, 
                slots.start_time, slots.end_time,
                games.joined, games.capacity,
                games.capacity - games.joined AS free_places,
-               games.deadline
+               games.deadline,
+               ROUND(fields.price_per_hour * 1.0 / games.capacity, 2) AS price_per_player
         FROM games
         JOIN slots ON slots.id = games.slot_id
         JOIN fields ON fields.id = slots.field_id
@@ -113,11 +115,13 @@ def search_open_games(players=1, date_from=None, date_to=None, earliest_hour=0, 
 
 
 def get_my_bookings(user_id):
-    """All active bookings of one user."""
+    """All active bookings of one user (whole fields and places in open games)."""
     sql = """
         SELECT bookings.id AS booking_id, fields.name AS field,
-               slots.start_time, slots.end_time, bookings.seats,
-               games.name AS game_name, games.joined, games.capacity, games.status AS game_status
+               slots.start_time, slots.end_time, bookings.seats, bookings.price,
+               games.id AS game_id, games.name AS game_name, games.joined, games.capacity,
+               games.status AS game_status, games.deadline,
+               games.organizer_id = bookings.user_id AS i_am_organizer
         FROM bookings
         JOIN slots ON slots.id = bookings.slot_id
         JOIN fields ON fields.id = slots.field_id

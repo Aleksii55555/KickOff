@@ -19,11 +19,17 @@ user_id (or a price) anyway, the call is rejected.
 
 import json
 from datetime import date
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from actions import ActionError, propose_book_field
+from actions import (
+    ActionError,
+    propose_book_field,
+    propose_cancel_booking,
+    propose_create_game,
+    propose_join_game,
+)
 from bookings import get_my_bookings, search_free_slots, search_open_games
 from rag import SEARCH_RULES_TOOL, search_rules
 
@@ -97,6 +103,57 @@ TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_join_game",
+            "description": "Prepare joining an open game for the user (and their friends). This does NOT join: "
+            "the user sees a card with Confirm / Cancel. Use a game_id from search_open_games.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "game_id": {"type": "integer", "description": "game_id from search_open_games."},
+                    "players": {"type": "integer", "description": "How many people join together, including the user. Default 1."},
+                },
+                "required": ["game_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_create_game",
+            "description": "Prepare a NEW open game on a free slot, so other people can join. "
+            "Offer it when no open game fits a small group. This does NOT create it: the user sees a card "
+            "with Confirm / Cancel. Use a slot_id from search_free_slots. Ask the user for a short name and level.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "slot_id": {"type": "integer", "description": "slot_id from search_free_slots."},
+                    "name": {"type": "string", "description": "Short name of the game, max 40 characters."},
+                    "level": {"type": "string", "enum": ["beginner", "intermediate", "advanced"]},
+                    "players": {"type": "integer", "description": "How many people the user already has, including themselves. Default 1."},
+                },
+                "required": ["slot_id", "name", "level"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_cancel_booking",
+            "description": "Prepare cancelling one of the user's bookings (a whole field or places in a game). "
+            "This does NOT cancel: the user sees a card with Confirm / Cancel. "
+            "Use a booking_id from get_my_bookings. If the user is the organizer, the whole game is cancelled.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "booking_id": {"type": "integer", "description": "booking_id from get_my_bookings."},
+                },
+                "required": ["booking_id"],
+            },
+        },
+    },
     SEARCH_RULES_TOOL,  # written in rag.py
 ]
 
@@ -134,6 +191,22 @@ class ProposeBookFieldArgs(StrictArgs):
     slot_id: int = Field(ge=1)
 
 
+class ProposeJoinGameArgs(StrictArgs):
+    game_id: int = Field(ge=1)
+    players: int = Field(1, ge=1, le=12)
+
+
+class ProposeCreateGameArgs(StrictArgs):
+    slot_id: int = Field(ge=1)
+    name: str = Field(min_length=1, max_length=40)
+    level: Literal["beginner", "intermediate", "advanced"]
+    players: int = Field(1, ge=1, le=12)
+
+
+class ProposeCancelBookingArgs(StrictArgs):
+    booking_id: int = Field(ge=1)
+
+
 class SearchRulesArgs(StrictArgs):
     question: str = Field(min_length=1, max_length=500)
     field_name: Optional[str] = Field(None, max_length=60)
@@ -159,6 +232,9 @@ HANDLERS = {
     # user_id comes from the program, NOT from the AI:
     "get_my_bookings": (NoArgs, lambda a, uid: get_my_bookings(uid)),
     "propose_book_field": (ProposeBookFieldArgs, lambda a, uid: _proposal(propose_book_field(uid, a["slot_id"]))),
+    "propose_join_game": (ProposeJoinGameArgs, lambda a, uid: _proposal(propose_join_game(uid, **a))),
+    "propose_create_game": (ProposeCreateGameArgs, lambda a, uid: _proposal(propose_create_game(uid, **a))),
+    "propose_cancel_booking": (ProposeCancelBookingArgs, lambda a, uid: _proposal(propose_cancel_booking(uid, **a))),
     "search_rules": (SearchRulesArgs, lambda a, uid: search_rules(**a)),
 }
 
