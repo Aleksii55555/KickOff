@@ -22,6 +22,7 @@ import streamlit as st
 
 from assistant import stream_assistant
 from database import get_connection
+from guardrails import check_input, check_output
 from llm import LLMError, Usage
 from rag import collect_sources, format_source
 
@@ -105,7 +106,12 @@ for index, message in enumerate(messages):
 # 2. Wait for a new message from the user.
 user_text = st.chat_input("E.g. We are 12, any free field on Friday evening?")
 
-if user_text:
+# Input guardrail: too long, empty, or too many messages per minute.
+# A rejected message never reaches the AI, so it costs nothing.
+problem = check_input(user_id, user_text) if user_text else None
+if problem:
+    st.warning(problem)
+elif user_text:
     with st.chat_message("user"):
         st.markdown(user_text)
 
@@ -120,7 +126,15 @@ if user_text:
             # show a spinner. Then the text appears as the AI writes it.
             with st.spinner("Searching..."):
                 first_piece = next(stream, "")
-            st.write_stream(itertools.chain([first_piece], stream))
+            answer_box = st.empty()
+            answer = answer_box.write_stream(itertools.chain([first_piece], stream))
+            # Output guardrail: if the answer is not OK, replace it on the page
+            # AND in the history, so the AI does not see it in the next turn.
+            safe_answer, output_problem = check_output(answer if isinstance(answer, str) else "")
+            if output_problem:
+                answer_box.markdown(safe_answer)
+                messages[-1]["content"] = safe_answer
+                print(f"   [guardrail] {output_problem}")
             show_sources(messages[length_before:])
         except LLMError as error:
             # A problem we know how to explain (rate limit, timeout, wrong key...)
