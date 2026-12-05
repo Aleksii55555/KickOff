@@ -24,6 +24,7 @@ import uuid
 from datetime import datetime, timedelta
 
 from database import get_connection
+from game_names import GameNameError, validate_game_name
 from notifications import game_players, notify, notify_game_players, user_name
 
 TIME_FORMAT = "%Y-%m-%d %H:%M"
@@ -272,6 +273,12 @@ def _check_can_create(slot, players):
 
 def propose_create_game(user_id, slot_id, name, level, players=1):
     """Prepare a card for creating a new open game on a free slot. Changes nothing."""
+    # Checked here too, not only in tools.py: the server never trusts the caller.
+    try:
+        name = validate_game_name(name)
+    except GameNameError as error:
+        raise ActionError(str(error)) from error
+
     conn = get_connection()
     try:
         slot = _load_slot(conn, slot_id)

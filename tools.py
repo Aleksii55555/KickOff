@@ -21,7 +21,7 @@ import json
 from datetime import date
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from actions import (
     ActionError,
@@ -31,6 +31,7 @@ from actions import (
     propose_join_game,
 )
 from bookings import find_free_slots, find_open_games, get_my_bookings
+from game_names import validate_game_name
 from rag import SEARCH_RULES_TOOL, search_rules
 
 # ---------------------------------------------------------------------------
@@ -132,7 +133,8 @@ TOOLS = [
                 "type": "object",
                 "properties": {
                     "slot_id": {"type": "integer", "description": "slot_id from search_free_slots."},
-                    "name": {"type": "string", "description": "Short name of the game, max 40 characters."},
+                    "name": {"type": "string", "description": "Short name of the game, max 40 characters: "
+                             "letters, digits, spaces and . , ! - only."},
                     "level": {"type": "string", "enum": ["beginner", "intermediate", "advanced"]},
                     "players": {"type": "integer", "description": "How many people the user already has, including themselves. Default 1."},
                 },
@@ -203,6 +205,12 @@ class ProposeCreateGameArgs(StrictArgs):
     name: str = Field(min_length=1, max_length=40)
     level: Literal["beginner", "intermediate", "advanced"]
     players: int = Field(1, ge=1, le=12)
+
+    @field_validator("name")
+    @classmethod
+    def safe_name(cls, name):
+        # max 40 characters, allowed symbols only, no links, no words for the AI (game_names.py)
+        return validate_game_name(name)
 
 
 class ProposeCancelBookingArgs(StrictArgs):

@@ -43,7 +43,7 @@ Not used: `bggpt:4b` - no tool calling support in Ollama, too small for an agent
 
 ### Phase 3 - Hardening (graded: security and cost)
 - [ ] **Step 11** - Input guardrail (message length, rate limit per user), protection from
-  indirect injection (game names: max 40 chars, allowed symbols only), output validation,
+  indirect injection (game names: max 40 chars, allowed symbols only) **[done]**, output validation,
   `tests/` with attack and edge-case questions that run automatically.
 
 ### Phase 4 - Finish
@@ -67,6 +67,7 @@ Not used: `bggpt:4b` - no tool calling support in Ollama, too small for an agent
 - `app.py` - website: `py -m streamlit run app.py` -> http://localhost:8501
 - `notifications.py` - notifications for the 🔔 bell (saved in the same transaction as the change)
 - `scheduler.py` - every minute: confirms full games, cancels expired ones (`py scheduler.py` runs it alone)
+- `game_names.py` - safe game names: checked when created, cleaned again before the AI sees them
 - `ui_parts.py` - booking parts of the website (cards, bell, background job), called from `app.py`
 - `rag.py` - search in the fields' documents (step 8)
 - `tests/` - automatic tests: `py -m pytest`

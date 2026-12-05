@@ -12,6 +12,7 @@ to turn into JSON and send to the AI.
 from datetime import datetime, timedelta
 
 from database import get_connection, to_latin
+from game_names import clean_for_ai
 
 TIME_FORMAT = "%Y-%m-%d %H:%M"
 MAX_RESULTS = 10
@@ -26,6 +27,10 @@ def _to_dicts(rows):
     result = []
     for row in rows:
         item = dict(row)
+        # Game names are written by users and go to the AI -> clean them (step 11).
+        for key in ("name", "game_name"):
+            if key in item:
+                item[key] = clean_for_ai(item[key])
         start = datetime.strptime(item["start_time"], TIME_FORMAT)
         item["day"] = start.strftime("%A")
         result.append(item)
