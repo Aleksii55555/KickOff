@@ -31,7 +31,7 @@ Not used: `bggpt:4b` - no tool calling support in Ollama, too small for an agent
   website -> server checks owner, expiry, free slot, price from DB -> transaction.
   Tool arguments validated with Pydantic.
 - [ ] **Step 6** - Website extras: streaming answers, user switcher.
-- [ ] **Step 7** - Mode 2: join an open game (atomic `UPDATE ... WHERE joined + n <= capacity`),
+- [x] **Step 7** - Mode 2: join an open game (atomic `UPDATE ... WHERE joined + n <= capacity`),
   create an open game, cancel a booking.
 - [ ] **Step 8** - RAG: Bulgarian documents for each field -> chunks -> `bge-m3` embeddings ->
   Chroma with metadata (field, document, section) -> `search_rules`.

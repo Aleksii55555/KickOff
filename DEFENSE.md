@@ -178,3 +178,50 @@ wins; bad arguments from the AI are rejected. `test_ui_cards.py` opens a real St
 
 A test found a real bug: cards made in the same second had the same `created_at`, so
 "drop the oldest card" sometimes dropped the wrong one. We now store the time with microseconds.
+
+---
+
+## Step 7: open games - join, create, cancel
+
+Three new tools, all of the same "propose -> card -> Confirm" kind as step 5:
+
+| Tool | What Confirm does |
+|---|---|
+| `propose_join_game(game_id, players)` | adds the players to the game (e.g. 7/12 -> 8/12) and saves a booking with their share of the price |
+| `propose_create_game(slot_id, name, level, players)` | the free slot becomes an open game, the user is the organizer |
+| `propose_cancel_booking(booking_id)` | cancels a whole-field booking or the user's places in a game |
+
+**The last free place (the most likely jury question).** Two people press Confirm at the same
+moment for the last place. Joining is ONE statement that checks and adds at the same time:
+
+```sql
+UPDATE games SET joined = joined + :n
+WHERE id = :game_id AND status = 'open' AND deadline > :now AND joined + :n <= capacity
+```
+
+For the second person `joined + n <= capacity` is already false, so 0 rows change and they get
+"Sorry, the last places were just taken". There are two layers of protection: `BEGIN IMMEDIATE`
+makes the two confirmations run one after the other, and the `WHERE` condition would stop the
+second one even without it. `tests/test_games.py` really does this with 2 threads that press
+Confirm together: exactly one succeeds and the game never shows 13/12.
+
+**Why we do not hold a place while the card is open.** A card does not reserve anything. If we
+held places, someone could block the last place by asking the assistant again and again, and the
+search would show wrong numbers. Confirm is one click, so there is no need to hold.
+
+**Rules we chose:**
+- You cannot join the same game twice (the organizer is already in their own game).
+- Price: every player pays an equal share: field price / capacity x players (120 лв. / 12 = 10 лв.).
+- A new game must start at least 2 hours from now. The deadline is 24 hours before the start, or
+  at least 1 hour from now for games that are soon.
+- With a full team (players >= capacity) creating a game makes no sense, so the server says to
+  book the whole field instead.
+- If the **organizer** cancels, the whole game is cancelled for everyone and the slot is free again.
+  The card warns about this before Confirm.
+- If a **player** leaves, their places are free again. A confirmed game stays confirmed.
+- You can cancel only your own active bookings that have not started. Someone else's booking gets
+  the same answer as a wrong id.
+
+**What the AI sees.** `get_my_bookings` now returns `booking_id`, `game_id`, `price` and
+`i_am_organizer`. `search_open_games` returns `price_per_player`. The AI needs the ids to propose
+an action, but it can only propose: every check runs again on Confirm.
