@@ -14,6 +14,7 @@ import sys
 from assistant import stream_assistant
 from database import get_connection
 from llm import MODEL, LLMError, Usage
+from rag import collect_sources, format_source
 
 DEFAULT_USER_ID = 1  # "Алекс"
 
@@ -69,6 +70,8 @@ def main():
                     started = True
                 print(piece, end="", flush=True)
             print()
+            for source in collect_sources(messages[length_before:]):
+                print(f"   [source] {format_source(source)}")
         except LLMError as error:
             # A problem we know how to explain (rate limit, timeout, wrong key...)
             print(f"\n[error] {error}")

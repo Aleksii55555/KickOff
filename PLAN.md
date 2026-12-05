@@ -33,7 +33,7 @@ Not used: `bggpt:4b` - no tool calling support in Ollama, too small for an agent
 - [x] **Step 6** - Website extras: streaming answers, user switcher.
 - [x] **Step 7** - Mode 2: join an open game (atomic `UPDATE ... WHERE joined + n <= capacity`),
   create an open game, cancel a booking.
-- [ ] **Step 8** - RAG: Bulgarian documents for each field -> chunks -> `bge-m3` embeddings ->
+- [x] **Step 8** - RAG: Bulgarian documents for each field -> chunks -> `bge-m3` embeddings ->
   Chroma with metadata (field, document, section) -> `search_rules`.
   Answers as structured output `{answer, sources[]}`; "not in the documents" instead of inventing.
 - [x] **Step 9** - Deadlines + notifications: background job every minute confirms full games,
@@ -64,6 +64,7 @@ Not used: `bggpt:4b` - no tool calling support in Ollama, too small for an agent
 - `llm.py` - all AI calls: streaming, timeout, retries, clear errors, token and cost counting
 - `assistant.py` - system prompt + tool calling loop (shared by the terminal and the website)
 - `chat.py` - terminal chat: `py chat.py` (as user 1) or `py chat.py 2` (as user 2)
+- `rag.py` + `docs/` - rules of the fields from documents (bge-m3 embeddings + Chroma)
 - `app.py` - website: `py -m streamlit run app.py` -> http://localhost:8501
 - `notifications.py` - notifications for the 🔔 bell (saved in the same transaction as the change)
 - `scheduler.py` - every minute: confirms full games, cancels expired ones (`py scheduler.py` runs it alone)
