@@ -270,3 +270,41 @@ clicking anything, and a small pop-up (`st.toast`) appears for new notifications
 tests jump into the future instead of waiting. They check cancel and confirm, full after the deadline,
 no double notifications, expired cards, join/leave/organizer notifications, and the bell on a real
 Streamlit page.
+
+---
+
+## Step 10 (part 1): alternatives when nothing fits
+
+**Before:** when nothing matched, the AI had to guess another time and search again. Each guess
+is one more tool call (more tokens, more money, closer to the limit of 6), and the AI could
+miss a slot that was free one hour later.
+
+**Now the CODE finds the alternatives.** The tools `search_free_slots` and `search_open_games`
+call `find_free_slots` / `find_open_games` in `bookings.py`. If there is an exact match, the result
+is `{"results": [...]}`. If not, in the same call:
+1. it searches again a bit wider: 3 hours earlier/later, 2 days earlier/later (never before today),
+   and on all fields;
+2. it scores every option by how far it is from the request:
+   `score = hours away + 2 x (another field) + 3 x days away`;
+3. it returns the 5 closest, each with `why_alternative`, e.g. `"1 hour(s) later"` or `"another field"`:
+
+```json
+{"results": [], "alternatives": [{"field": "Арена Младост", "start_time": "2026-12-07 20:00",
+  "why_alternative": "1 hour(s) later", ...}], "note": "Nothing matches exactly. Offer the closest alternatives"}
+```
+
+The AI only has to say it: "No free slot at 19:00, but there is one at 20:00".
+
+**Why this order (hour < field < day).** People usually prefer the same evening one hour later over
+another field, and another field over another day. It is one line, easy to change.
+
+**Open games.** The same idea. If no game fits, the result also says that the user can create a new
+open game (`propose_create_game`). This is mode 2 from the proposal: "if there is no suitable game,
+offer to create one".
+
+**Why in code and not in the prompt.** Code is exact and free. The AI cannot forget a free slot,
+cannot invent one, and the whole search costs one tool call instead of several.
+
+**Tests** (`tests/test_alternatives.py`) book everything at the wanted time except one exact slot,
+so we know what must come first: 20:00 when 19:00 is full; another hour before another day;
+another field when the wanted field is full; never in the past; at most 5; the hint to create a game.

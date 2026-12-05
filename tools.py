@@ -30,7 +30,7 @@ from actions import (
     propose_create_game,
     propose_join_game,
 )
-from bookings import get_my_bookings, search_free_slots, search_open_games
+from bookings import find_free_slots, find_open_games, get_my_bookings
 from rag import SEARCH_RULES_TOOL, search_rules
 
 # ---------------------------------------------------------------------------
@@ -51,7 +51,8 @@ TOOLS = [
         "function": {
             "name": "search_free_slots",
             "description": "Find free one-hour slots to book a WHOLE field. "
-            "Use when the user already has enough players for a full game.",
+            "Use when the user already has enough players for a full game. "
+            "If nothing matches, the result has 'alternatives' (other hours, days or fields) - offer them.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -67,7 +68,8 @@ TOOLS = [
         "function": {
             "name": "search_open_games",
             "description": "Find open games where other people are playing and there are free places. "
-            "Use when the user is alone or a small group.",
+            "Use when the user is alone or a small group. "
+            "If nothing matches, the result has 'alternatives' - offer them, or offer to create a new game.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -227,8 +229,9 @@ def _proposal(card):
 
 # tool name -> (argument model, function that runs it with (args, user_id))
 HANDLERS = {
-    "search_free_slots": (SearchFreeSlotsArgs, lambda a, uid: search_free_slots(**a)),
-    "search_open_games": (SearchOpenGamesArgs, lambda a, uid: search_open_games(**a)),
+    # find_... = search + closest alternatives when nothing matches (step 10)
+    "search_free_slots": (SearchFreeSlotsArgs, lambda a, uid: find_free_slots(**a)),
+    "search_open_games": (SearchOpenGamesArgs, lambda a, uid: find_open_games(**a)),
     # user_id comes from the program, NOT from the AI:
     "get_my_bookings": (NoArgs, lambda a, uid: get_my_bookings(uid)),
     "propose_book_field": (ProposeBookFieldArgs, lambda a, uid: _proposal(propose_book_field(uid, a["slot_id"]))),
