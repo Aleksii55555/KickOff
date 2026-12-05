@@ -555,8 +555,8 @@ JSON (lists of slots, games, document sections), so after a few questions even a
 follow-up like "а в неделя?" cost ~4,900 input tokens, and the number only grows.
 
 **Shorter history (`shorten_history` in `assistant.py`).** A *turn* is one user message and
-everything after it. The current turn and the 2 before it are sent complete
-(`KEEP_FULL_TURNS = 3`), so follow-ups like "а в събота?" still see the last results.
+everything after it. The current turn and the one before it are sent complete
+(`KEEP_FULL_TURNS = 2`), so follow-ups like "а в събота?" still see the last results.
 Older turns keep only the user's question and the final answer; their tool calls and tool
 results are dropped. The answer text still holds what matters (field, day, hour).
 

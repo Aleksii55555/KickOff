@@ -26,7 +26,7 @@ from tools import TOOLS, run_tool
 MAX_TOOL_CALLS = 6
 # How many turns are sent to the AI complete (with tool calls and results),
 # the current one included. Older turns are sent shorter (see shorten_history).
-KEEP_FULL_TURNS = 3
+KEEP_FULL_TURNS = 2
 
 # The Windows terminal uses an old encoding (cp1252) that cannot print
 # Cyrillic. Printing a tool call like field_name="Долно Малене" crashed the
