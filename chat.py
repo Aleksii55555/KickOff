@@ -13,6 +13,7 @@ import sys
 
 from assistant import stream_assistant
 from database import get_connection
+from guardrails import check_input, check_output
 from llm import MODEL, LLMError, Usage
 from rag import collect_sources, format_source
 
@@ -53,7 +54,9 @@ def main():
         user_text = input("You: ").strip()
         if user_text.lower() in ("exit", "quit"):
             break
-        if not user_text:
+        problem = check_input(user_id, user_text)
+        if problem:
+            print(f"[!] {problem}\n")
             continue
 
         length_before = len(messages)
@@ -70,6 +73,12 @@ def main():
                     started = True
                 print(piece, end="", flush=True)
             print()
+            # Output guardrail. The text is already on the screen (streaming),
+            # but we replace it in the history, so the AI does not see it again.
+            safe_answer, output_problem = check_output(messages[-1]["content"])
+            if output_problem:
+                messages[-1]["content"] = safe_answer
+                print(f"[guardrail] {output_problem}. Instead: {safe_answer}")
             for source in collect_sources(messages[length_before:]):
                 print(f"   [source] {format_source(source)}")
         except LLMError as error:
