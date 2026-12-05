@@ -684,3 +684,24 @@ container.
 **Demo.** `DEMO.md` is the step-by-step script (about 7 minutes) with exact messages,
 what to point out, and what to do if Groq or Ollama fails. The backup video is recorded
 after everything is merged.
+
+---
+
+## Fix: the AI announced a card it never made
+
+**Found by Programmer A in a live test.** For "Ние сме 12, ...утре вечер след 19?" the AI listed
+the free fields and ended with "Ще подготвя резервация за първия вариант… cardReady." The user had
+not asked to book and no propose tool was called, so no card existed and nothing changed in the
+data. But the text promised a card that never came.
+
+**Cause: our own prompt.** It said "After proposing, say briefly that the card is ready." The model
+took the second half as a habit for every answer about free slots.
+
+**Fix (system prompt in `assistant.py`):**
+- Call a `propose_...` tool ONLY when the user clearly asks to book, join, create or cancel.
+  After a search, do not offer or announce a booking.
+- Say that a card is ready ONLY if a `propose_...` tool returned an `action_id` in THIS turn.
+  Otherwise never mention a card.
+
+The data was never at risk: the server creates cards only through the propose tools and books only
+after Confirm. This was a wrong TEXT, and wrong text damages trust too.
