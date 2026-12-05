@@ -24,6 +24,9 @@ from llm import stream_model
 from tools import TOOLS, run_tool
 
 MAX_TOOL_CALLS = 6
+# How many turns are sent to the AI complete (with tool calls and results),
+# the current one included. Older turns are sent shorter (see shorten_history).
+KEEP_FULL_TURNS = 3
 
 # The Windows terminal uses an old encoding (cp1252) that cannot print
 # Cyrillic. Printing a tool call like field_name="Долно Малене" crashed the
@@ -42,18 +45,15 @@ def fields_list():
 
 
 def system_prompt():
-    # The AI does not know today's date, so we tell it.
-    # Without this it cannot understand "tomorrow" or "on Friday".
-    now = datetime.now()
-    # A small calendar of the next 7 days, so the AI does not have to
-    # work out by itself which date is "Sunday".
-    calendar = "\n".join(
-        (now + timedelta(days=i)).strftime("- %A %Y-%m-%d") for i in range(8)
-    )
+    """The rules of the assistant. It is the SAME text on every call.
+
+    Why: Groq reuses (caches) the beginning of a request that it has already
+    seen, and cached input tokens are cheaper and faster. If the first lines
+    changed every minute (the clock), nothing could be reused. So the clock is
+    NOT here; it goes in a small message at the end (clock_message).
+    """
     return f"""You are KickOff, an assistant for booking football fields in Sofia.
-Today is {now.strftime('%A, %Y-%m-%d')}, the time is {now.strftime('%H:%M')}.
-The next days are:
-{calendar}
+The current date, time and the next days are in the LAST system message.
 
 These are ALL the fields we have (there are no others):
 {fields_list()}
@@ -82,6 +82,51 @@ Rules:
 - Keep answers short. Do not translate field names and addresses."""
 
 
+def clock_message():
+    """Today's date and time, sent as the LAST message of every request.
+
+    The AI does not know today's date, so we tell it. Without this it cannot
+    understand "tomorrow" or "on Friday". A small calendar of the next 7 days
+    means the AI does not have to work out by itself which date is "Sunday".
+    """
+    now = datetime.now()
+    calendar = "\n".join(
+        (now + timedelta(days=i)).strftime("- %A %Y-%m-%d") for i in range(8)
+    )
+    return {
+        "role": "system",
+        "content": f"Today is {now.strftime('%A, %Y-%m-%d')}, the time is {now.strftime('%H:%M')}.\n"
+        f"The next days are:\n{calendar}",
+    }
+
+
+def shorten_history(messages, keep_full_turns=KEEP_FULL_TURNS):
+    """The conversation to SEND to the AI, shorter than the one we keep.
+
+    A turn = one user message and everything after it (tool calls, tool
+    results, the answer). The last `keep_full_turns` turns (the current one
+    included) are sent complete. Older turns keep only the user's text and the
+    final answer: their tool calls and tool results (long JSON with slots,
+    games, document sections) are dropped. Without this, every new question
+    pays again for all the old tool results.
+
+    We cut only at the start of a turn, so a tool result is never sent
+    without the tool call it answers (the API would refuse that).
+    The full conversation stays in memory unchanged (the website needs it to
+    show the sources).
+    """
+    user_positions = [i for i, m in enumerate(messages) if m["role"] == "user"]
+    if len(user_positions) <= keep_full_turns:
+        return list(messages)
+    cut = user_positions[-keep_full_turns]
+    old_text_only = [
+        {"role": m["role"], "content": m["content"]}
+        for m in messages[:cut]
+        if m["role"] in ("user", "assistant") and not m.get("tool_calls")
+    ]
+    return old_text_only + messages[cut:]
+
+
 NO_ANSWER = "Sorry, I could not prepare an answer. Please try again."
 
 
@@ -99,7 +144,9 @@ def stream_assistant(messages, usage, user_id):
         # `yield from` passes every text piece on to whoever shows it
         # (the website or the terminal) and then gives us the whole message.
         message = yield from stream_model(
-            [{"role": "system", "content": system_prompt()}] + messages,
+            [{"role": "system", "content": system_prompt()}]
+            + shorten_history(messages, KEEP_FULL_TURNS)
+            + [clock_message()],
             TOOLS,
             usage,
             allow_tools=tool_calls_used < MAX_TOOL_CALLS,  # limit reached -> text only

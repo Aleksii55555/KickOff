@@ -32,6 +32,8 @@ MAX_ATTEMPTS = 3  # 1 normal try + 2 retries
 # Groq has a free tier, but we still show what a request WOULD cost.
 PRICE_INPUT_PER_MILLION = 0.15
 PRICE_OUTPUT_PER_MILLION = 0.60
+# Input tokens Groq already had in its prompt cache cost half.
+PRICE_CACHED_INPUT_PER_MILLION = 0.075
 
 # max_retries=0: we do the retries ourselves below, so we can see and
 # explain exactly what happens.
@@ -54,6 +56,7 @@ class Usage:
 
     def __init__(self):
         self.input_tokens = 0
+        self.cached_tokens = 0  # the part of input_tokens Groq took from its prompt cache
         self.output_tokens = 0
         self.calls = 0
 
@@ -62,18 +65,21 @@ class Usage:
             return
         self.input_tokens += response_usage.prompt_tokens
         self.output_tokens += response_usage.completion_tokens
+        details = getattr(response_usage, "prompt_tokens_details", None)
+        self.cached_tokens += getattr(details, "cached_tokens", 0) or 0
         self.calls += 1
 
     def cost_usd(self):
         return (
-            self.input_tokens * PRICE_INPUT_PER_MILLION
+            (self.input_tokens - self.cached_tokens) * PRICE_INPUT_PER_MILLION
+            + self.cached_tokens * PRICE_CACHED_INPUT_PER_MILLION
             + self.output_tokens * PRICE_OUTPUT_PER_MILLION
         ) / 1_000_000
 
     def summary(self):
         return (
-            f"{self.calls} AI calls, {self.input_tokens} input + {self.output_tokens} output tokens, "
-            f"~${self.cost_usd():.5f}"
+            f"{self.calls} AI calls, {self.input_tokens} input ({self.cached_tokens} cached) "
+            f"+ {self.output_tokens} output tokens, ~${self.cost_usd():.5f}"
         )
 
 

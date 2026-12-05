@@ -545,3 +545,44 @@ sections, the hash changes when a document changes, field matching, sources only
 `search_rules`, and a clear message when Ollama is down. With Ollama (skipped otherwise, on
 a temporary index): "Може ли с шипове?" finds Лозенец's shoe rules, the field filter works,
 off-topic questions get "not in the documents".
+
+---
+
+## Step 10 (part B): shorter history and prompt caching
+
+**The problem.** Every request sends the WHOLE conversation again. Tool results are long
+JSON (lists of slots, games, document sections), so after a few questions even a short
+follow-up like "а в неделя?" cost ~4,900 input tokens, and the number only grows.
+
+**Shorter history (`shorten_history` in `assistant.py`).** A *turn* is one user message and
+everything after it. The current turn and the 2 before it are sent complete
+(`KEEP_FULL_TURNS = 3`), so follow-ups like "а в събота?" still see the last results.
+Older turns keep only the user's question and the final answer; their tool calls and tool
+results are dropped. The answer text still holds what matters (field, day, hour).
+
+**Never a tool result without its tool call.** The API refuses a `tool` message whose
+`tool_calls` message is missing. We cut only at the START of a turn, so a call and its
+result are always kept or dropped together. A test checks this for many history lengths.
+
+**Only what we SEND is shorter.** The conversation in memory stays complete (the website
+uses the old tool results to show the sources). History shortening treats tool results as
+plain text and does not depend on their shape.
+
+**Prompt caching.** Groq reuses the beginning of a request it has already seen; cached input
+tokens cost half and are faster. Before, the system prompt started with the current time,
+so it changed every minute and nothing could be reused. Now the system prompt is the same
+text on every call, and the date, time and 7-day calendar go in a small system message at
+the END (`clock_message`). The cost line shows how many tokens were cached:
+`2 AI calls, <input> input (<cached> cached) + <output> output tokens`.
+
+**Measured** (`py measure_cost.py --full` = before, `py measure_cost.py` = after; same 5
+questions, the 5th is the follow-up "А в неделя вечер има ли свободно игрище?"):
+
+| | Input tokens of the follow-up | Cached | Cost |
+|---|---|---|---|
+| Before (whole history) | TODO | TODO | TODO |
+| After (shorter history + caching) | TODO | TODO | TODO |
+
+**Limitation.** If the user refers to a detail that was only in an old tool result (e.g. "the
+third slot from the first list"), the AI no longer has it and searches again. That costs one
+extra tool call, which is still much cheaper than sending all old results every time.
