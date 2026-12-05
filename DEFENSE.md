@@ -225,3 +225,48 @@ search would show wrong numbers. Confirm is one click, so there is no need to ho
 **What the AI sees.** `get_my_bookings` now returns `booking_id`, `game_id`, `price` and
 `i_am_organizer`. `search_open_games` returns `price_per_player`. The AI needs the ids to propose
 an action, but it can only propose: every check runs again on Confirm.
+
+---
+
+## Step 9: deadlines and notifications
+
+**The background job (`scheduler.py`).** `check_games()` runs every minute:
+
+| Situation | What happens |
+|---|---|
+| The game is full (e.g. 12/12) | status `confirmed`, everyone in the game gets "✅ confirmed" |
+| The deadline passed and the game is not full | status `cancelled`, the slot is free again, all bookings are cancelled, everyone gets "❌ cancelled, you pay nothing" |
+| A confirmation card is older than 10 minutes | status `expired` |
+
+"Full" is checked FIRST: a game that became full one second before the deadline is confirmed,
+never cancelled.
+
+**How it runs.** The website starts one background thread (`ui_parts.start_background_jobs`).
+`st.cache_resource` makes sure this happens only ONCE per server, not on every rerun of the page.
+`py scheduler.py` runs the same check alone (useful without the website). Even if both run at
+the same time nothing breaks: every change is a conditional `UPDATE ... WHERE status = 'open'`,
+so a game is cancelled only once and the notification is sent only once (there is a test for this).
+
+**Joining at the last second.** Joining needs `deadline > now` and the job needs `status = 'open'`.
+Both run in `BEGIN IMMEDIATE` transactions, so one of them goes first. Either the player joins
+before the cancel (and is notified about the cancel), or the join fails with "not open any more".
+
+**Notifications.** They are rows in the `notifications` table, saved in the SAME transaction as
+the change (cancel, join...). So there is never a cancelled game without a notification, or a
+notification about something that did not happen. Who gets one:
+- everyone in the game: confirmed, cancelled by the deadline, cancelled by the organizer;
+- the organizer: someone joined or left their game.
+The person who did the action does not get a notification about it.
+
+**The 🔔 bell.** In the sidebar: the number of unread notifications and the list, with
+"Mark all as read". It is a Streamlit *fragment* with `run_every=30s`: only this small part of the
+page redraws every 30 seconds by itself. So when the job cancels a game, the user sees it without
+clicking anything, and a small pop-up (`st.toast`) appears for new notifications.
+
+**Demo.** The first seed game (Мария, "Вечерен мач", 7/12) has its deadline 5 minutes after
+`py seed.py`. Switch to Мария: after the deadline the bell shows "❌ cancelled".
+
+**Tests** (`tests/test_scheduler.py`): `check_games(now=...)` takes the time as an argument, so the
+tests jump into the future instead of waiting. They check cancel and confirm, full after the deadline,
+no double notifications, expired cards, join/leave/organizer notifications, and the bell on a real
+Streamlit page.

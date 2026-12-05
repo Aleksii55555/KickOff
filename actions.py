@@ -24,6 +24,7 @@ import uuid
 from datetime import datetime, timedelta
 
 from database import get_connection
+from notifications import game_players, notify, notify_game_players, user_name
 
 TIME_FORMAT = "%Y-%m-%d %H:%M"
 PENDING_MINUTES = 10   # a card is valid this long, then it expires
@@ -243,6 +244,9 @@ def _execute_join_game(conn, user_id, params):
         "INSERT INTO bookings (user_id, slot_id, game_id, seats, price) VALUES (?, ?, ?, ?, ?)",
         (user_id, game["slot_id"], game["id"], players, price),
     )
+    notify(conn, game["organizer_id"],
+           f"👋 {user_name(conn, user_id)} joined your game '{game['name']}' with {players} player(s): "
+           f"now {game['joined'] + players}/{game['capacity']}.", game["id"])
     return (f"Joined '{game['name']}': now {game['joined'] + players}/{game['capacity']} players. "
             f"Your share: {_money(price)}")
 
@@ -389,6 +393,12 @@ def _execute_cancel_booking(conn, user_id, params):
 
     if kind == "organizer":
         # The organizer leaves -> the game is cancelled for everyone and the slot is free again.
+        notify_game_players(
+            conn, booking["game_id"],
+            f"❌ The organizer cancelled the game '{booking['game_name']}' "
+            f"({booking['field']}, {booking['start_time']}).",
+            except_user=user_id, players=game_players(conn, booking["game_id"]),
+        )
         conn.execute("UPDATE games SET status = 'cancelled' WHERE id = ?", (booking["game_id"],))
         conn.execute(
             "UPDATE bookings SET status = 'cancelled' WHERE game_id = ? AND status = 'active'",
@@ -399,6 +409,9 @@ def _execute_cancel_booking(conn, user_id, params):
 
     # A player leaves: free their places. A confirmed game stays confirmed.
     conn.execute("UPDATE games SET joined = joined - ? WHERE id = ?", (booking["seats"], booking["game_id"]))
+    notify(conn, booking["organizer_id"],
+           f"🚶 {user_name(conn, user_id)} left your game '{booking['game_name']}': "
+           f"{booking['seats']} place(s) are free again.", booking["game_id"])
     return f"You left '{booking['game_name']}'. {booking['seats']} place(s) are free again."
 
 
