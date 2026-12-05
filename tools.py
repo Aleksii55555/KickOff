@@ -59,6 +59,8 @@ TOOLS = [
                 "properties": {
                     **DATE_AND_HOUR_ARGS,
                     "field_name": {"type": "string", "description": "Optional field name or neighbourhood, Cyrillic or Latin, e.g. 'Mladost' or 'Люлин'."},
+                    "players": {"type": "integer", "description": "How many people will play. Always pass it when the user "
+                                "says how many they are: fields that are too small are left out."},
                 },
                 "required": [],
             },
@@ -177,6 +179,7 @@ class SearchFreeSlotsArgs(StrictArgs):
     earliest_hour: int = Field(0, ge=0, le=23)
     latest_hour: int = Field(23, ge=0, le=23)
     field_name: Optional[str] = Field(None, max_length=60)
+    players: Optional[int] = Field(None, ge=1, le=50)
 
 
 class SearchOpenGamesArgs(StrictArgs):

@@ -350,6 +350,24 @@ short, without new lines, `:` or `<`.
 
 ---
 
+## Bug fix: a field too small for the group
+
+**Found in a live test with the real AI.** "Ние сме 12, има ли свободно игрище утре вечер?" also
+listed Футболна база Люлин, which takes only 10 players. The search for free slots did not know how
+many people will play.
+
+**Fix.** `search_free_slots` has a new argument `players` (`AND fields.capacity >= ?`), and every result
+now shows the field's `capacity`. The tool description tells the AI to always pass `players` when the
+user says how many they are. In the live test the AI did this by itself: `{"players": 12}`.
+- The alternatives fit the group too: a smaller field is never offered as "another field".
+- More players than the biggest field (e.g. 20) -> a clear note: "the biggest takes 12, suggest
+  splitting into two games", instead of an empty list.
+- Pydantic rejects impossible numbers (0 players).
+
+Tests: `tests/test_players_filter.py`.
+
+---
+
 # Final answers for the jury
 
 Short answers to the questions the jury is most likely to ask. Details are in the step sections above.
