@@ -1,22 +1,35 @@
 """
 tools.py - the "tools" the AI is allowed to use.
 
-Two parts:
+Three parts:
 1. TOOLS     - a description of every tool in JSON Schema format.
                The AI reads this to know which tools exist and what
                arguments they take.
-2. run_tool  - when the AI asks for a tool, this function calls the
-               real Python function from bookings.py and returns the result.
+2. *Args     - Pydantic models. They CHECK the arguments the AI sends
+               (types, ranges, no extra arguments) before we run anything.
+               The AI's output is never trusted blindly.
+3. run_tool  - when the AI asks for a tool, this function validates the
+               arguments and calls the real Python function.
 
 Important: user_id is NOT an argument the AI can choose. It comes from
-our program (the logged-in user), so the AI can never look at someone
-else's bookings.
+our program (the logged-in user), so the AI can never look at or change
+someone else's bookings. extra="forbid" means that if the AI tries to send
+user_id (or a price) anyway, the call is rejected.
 """
 
 import json
+from datetime import date
+from typing import Optional
 
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from actions import ActionError, propose_book_field
 from bookings import get_my_bookings, search_free_slots, search_open_games
 from rag import SEARCH_RULES_TOOL, search_rules
+
+# ---------------------------------------------------------------------------
+# 1. Tool descriptions for the AI
+# ---------------------------------------------------------------------------
 
 # Arguments that several tools share.
 DATE_AND_HOUR_ARGS = {
@@ -67,31 +80,118 @@ TOOLS = [
             "parameters": {"type": "object", "properties": {}, "required": []},
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_book_field",
+            "description": "Prepare a booking of a WHOLE field for one free slot. This does NOT book: "
+            "the user sees a card with the price and Confirm / Cancel, and only the user can confirm. "
+            "Call it only when the user clearly wants one specific slot from search_free_slots. "
+            "After it, tell the user to check the card and press Confirm.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "slot_id": {"type": "integer", "description": "slot_id from search_free_slots."},
+                },
+                "required": ["slot_id"],
+            },
+        },
+    },
     SEARCH_RULES_TOOL,  # written in rag.py
 ]
+
+# ---------------------------------------------------------------------------
+# 2. Argument checks (Pydantic)
+# ---------------------------------------------------------------------------
+
+
+class StrictArgs(BaseModel):
+    # Unknown arguments (e.g. "user_id", "price") are an error, not ignored.
+    model_config = ConfigDict(extra="forbid")
+
+
+class SearchFreeSlotsArgs(StrictArgs):
+    date_from: Optional[date] = None   # "2026-02-30" is rejected - not a real date
+    date_to: Optional[date] = None
+    earliest_hour: int = Field(0, ge=0, le=23)
+    latest_hour: int = Field(23, ge=0, le=23)
+    field_name: Optional[str] = Field(None, max_length=60)
+
+
+class SearchOpenGamesArgs(StrictArgs):
+    date_from: Optional[date] = None
+    date_to: Optional[date] = None
+    earliest_hour: int = Field(0, ge=0, le=23)
+    latest_hour: int = Field(23, ge=0, le=23)
+    players: int = Field(1, ge=1, le=12)
+
+
+class NoArgs(StrictArgs):
+    pass
+
+
+class ProposeBookFieldArgs(StrictArgs):
+    slot_id: int = Field(ge=1)
+
+
+class SearchRulesArgs(StrictArgs):
+    question: str = Field(min_length=1, max_length=500)
+    field_name: Optional[str] = Field(None, max_length=60)
+
+
+# ---------------------------------------------------------------------------
+# 3. Running a tool
+# ---------------------------------------------------------------------------
+
+def _proposal(card):
+    """What the AI sees after a propose_... tool: a card is waiting, nothing is done."""
+    return {
+        "status": "waiting_for_user_confirmation",
+        "note": "Nothing is done yet. Tell the user to check the card and press Confirm.",
+        "card": card,
+    }
+
+
+# tool name -> (argument model, function that runs it with (args, user_id))
+HANDLERS = {
+    "search_free_slots": (SearchFreeSlotsArgs, lambda a, uid: search_free_slots(**a)),
+    "search_open_games": (SearchOpenGamesArgs, lambda a, uid: search_open_games(**a)),
+    # user_id comes from the program, NOT from the AI:
+    "get_my_bookings": (NoArgs, lambda a, uid: get_my_bookings(uid)),
+    "propose_book_field": (ProposeBookFieldArgs, lambda a, uid: _proposal(propose_book_field(uid, a["slot_id"]))),
+    "search_rules": (SearchRulesArgs, lambda a, uid: search_rules(**a)),
+}
+
+
+def _short_errors(error):
+    """Pydantic's error list -> short text the AI can understand and fix."""
+    return "; ".join(
+        f"{'.'.join(str(part) for part in e['loc']) or 'arguments'}: {e['msg']}" for e in error.errors()
+    )
 
 
 def run_tool(name, arguments_json, user_id):
     """Run the tool the AI asked for and return the result as JSON text.
 
-    If something goes wrong (bad arguments, unknown tool) we return an
-    error message as JSON instead of crashing - the AI can read it and
-    try again.
+    If something goes wrong (bad arguments, unknown tool, action not
+    possible) we return an error message as JSON instead of crashing -
+    the AI can read it and try again or explain it to the user.
     """
     try:
-        args = json.loads(arguments_json or "{}")
-
-        if name == "search_free_slots":
-            result = search_free_slots(**args)
-        elif name == "search_open_games":
-            result = search_open_games(**args)
-        elif name == "get_my_bookings":
-            result = get_my_bookings(user_id)  # user_id from the program, NOT from the AI
-        elif name == "search_rules":
-            result = search_rules(**args)
-        else:
+        if name not in HANDLERS:
             result = {"error": f"Unknown tool: {name}"}
+        else:
+            model, handler = HANDLERS[name]
+            args = model.model_validate(json.loads(arguments_json or "{}"))
+            # mode="json" turns dates back into 'YYYY-MM-DD' text for our functions
+            result = handler(args.model_dump(mode="json"), user_id)
 
+    except json.JSONDecodeError:
+        result = {"error": "The arguments are not valid JSON."}
+    except ValidationError as error:
+        result = {"error": f"Invalid arguments: {_short_errors(error)}"}
+    except ActionError as error:
+        result = {"error": str(error)}
     except Exception as error:
         result = {"error": f"The tool failed: {error}"}
 

@@ -26,7 +26,7 @@ Not used: `bggpt:4b` - no tool calling support in Ollama, too small for an agent
   messages instead of freezing, tokens and cost of every turn.
 - [x] **Step 4** - Minimal website (Streamlit): only the chat with the assistant,
   cost under each answer, "New chat" button.
-- [ ] **Step 5** - Booking with human approval (HITL, enforced by the server):
+- [x] **Step 5** - Booking with human approval (HITL, enforced by the server):
   `propose_book_field` only creates a pending action -> card with Confirm / Cancel on the
   website -> server checks owner, expiry, free slot, price from DB -> transaction.
   Tool arguments validated with Pydantic.
@@ -59,6 +59,7 @@ Not used: `bggpt:4b` - no tool calling support in Ollama, too small for an agent
 - `database.py` - connection + table definitions
 - `seed.py` - deletes and recreates the database with test data
 - `bookings.py` - read-only search functions (used as AI tools)
+- `actions.py` - actions that change data: propose (AI) -> pending card -> confirm (user, server checks)
 - `tools.py` - tool descriptions (JSON Schema) for the AI + `run_tool` dispatcher
 - `llm.py` - all AI calls: timeout, retries, clear errors, token and cost counting
 - `assistant.py` - system prompt + tool calling loop (shared by the terminal and the website)

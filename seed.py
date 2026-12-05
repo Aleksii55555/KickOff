@@ -1,7 +1,7 @@
 """
 seed.py - fills the database with test data so the demo is predictable.
 
-Run it with:   python seed.py
+Run it with:   py seed.py
 It DELETES the old database and creates a fresh one.
 
 All dates are relative to "today", so the demo always has future slots.
@@ -83,7 +83,9 @@ def seed():
         slot = conn.execute(
             "SELECT id FROM slots WHERE field_id = ? AND start_time = ?", (field_id, start)
         ).fetchone()
-        capacity = conn.execute("SELECT capacity FROM fields WHERE id = ?", (field_id,)).fetchone()[0]
+        capacity, price_per_hour = conn.execute(
+            "SELECT capacity, price_per_hour FROM fields WHERE id = ?", (field_id,)
+        ).fetchone()
         # Default deadline: 24 hours before the start.
         deadline = datetime.strptime(start, TIME_FORMAT) - timedelta(hours=24)
         # The first game has a deadline in a few minutes - useful to demo
@@ -99,9 +101,10 @@ def seed():
         )
         # The organizer's booking holds all the already joined seats
         # (the organizer plus their friends).
+        # Every player pays an equal share of the field price.
         conn.execute(
-            "INSERT INTO bookings (user_id, slot_id, game_id, seats) VALUES (?, ?, ?, ?)",
-            (organizer_id, slot["id"], cur.lastrowid, joined),
+            "INSERT INTO bookings (user_id, slot_id, game_id, seats, price) VALUES (?, ?, ?, ?, ?)",
+            (organizer_id, slot["id"], cur.lastrowid, joined, round(price_per_hour / capacity * joined, 2)),
         )
 
     conn.commit()
