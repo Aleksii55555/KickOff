@@ -12,6 +12,8 @@ What this file adds on top of a plain API call:
 3. Clear errors - instead of a crash with a long traceback, we raise
                   LLMError with a short message we can show to the user.
 4. Cost         - we count the tokens of every call and calculate the price.
+5. Streaming    - the answer comes word by word (stream_model), so the user
+                  sees it being written instead of waiting for all of it.
 """
 
 import os
@@ -91,55 +93,116 @@ def _wait_seconds(attempt, error):
     return 2 ** attempt
 
 
-def call_model(messages, tools, usage, allow_tools=True):
-    """Send the conversation to the model and return its message.
+def _classify(error):
+    """Turn a Groq error into (short message, can_retry).
+
+    can_retry = True:  waiting and asking again can help (rate limit, timeout...).
+    can_retry = False: asking again gives the same error (wrong key, wrong model...).
+    """
+    # Groq returns 'tool_use_failed' when the model wrote a broken tool call
+    # (invalid output). Asking again usually fixes it. During streaming this
+    # can arrive as a plain APIError in the middle of the stream.
+    if "tool_use_failed" in str(error) + str(getattr(error, "body", "")):
+        return "The AI produced an invalid tool call.", True
+    if isinstance(error, groq.RateLimitError):
+        return "Too many requests to the AI (rate limit).", True
+    if isinstance(error, groq.APITimeoutError):
+        return f"The AI did not answer in {TIMEOUT_SECONDS:.0f} seconds.", True
+    if isinstance(error, groq.APIConnectionError):
+        return "No connection to the AI service. Check your internet.", True
+    if isinstance(error, groq.InternalServerError):
+        return "The AI service has a temporary problem.", True
+    if isinstance(error, groq.AuthenticationError):
+        return "Wrong or missing GROQ_API_KEY in the .env file.", False
+    if isinstance(error, groq.NotFoundError):
+        return f"The model '{MODEL}' does not exist. Check GROQ_MODEL in .env.", False
+    if isinstance(error, groq.BadRequestError):
+        return f"Invalid request to the AI: {error}", False
+    if isinstance(error, groq.APIStatusError):
+        return f"AI service error {error.status_code}.", False
+    return f"AI service error: {error}", False
+
+
+def _read_stream(stream, usage, result):
+    """Read the chunks of one streamed answer.
+
+    Yields the text pieces as they arrive. At the same time it fills `result`
+    with the whole message: the full text and the tool calls.
+
+    Tool calls arrive in pieces too: the first chunk of a call has its id and
+    name, the next chunks add parts of the arguments JSON. Every piece has an
+    `index` that says which tool call it belongs to, so we glue the pieces
+    together by index.
+    """
+    for chunk in stream:
+        # The last chunk carries the token counts of the whole call.
+        chunk_usage = getattr(chunk, "usage", None)
+        if chunk_usage is None and getattr(chunk, "x_groq", None) is not None:
+            chunk_usage = chunk.x_groq.usage
+        if chunk_usage is not None:
+            usage.add(chunk_usage)
+
+        if not chunk.choices:
+            continue
+        delta = chunk.choices[0].delta
+
+        if delta.content:
+            result["content"] += delta.content
+            yield delta.content
+
+        for piece in delta.tool_calls or []:
+            call = result["tool_calls"].setdefault(
+                piece.index,
+                {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
+            )
+            if piece.id:
+                call["id"] = piece.id
+            if piece.function and piece.function.name:
+                call["function"]["name"] += piece.function.name
+            if piece.function and piece.function.arguments:
+                call["function"]["arguments"] += piece.function.arguments
+
+
+def stream_model(messages, tools, usage, allow_tools=True):
+    """Send the conversation to the model and stream its answer.
+
+    This is a generator: it yields the text of the answer piece by piece, as
+    the AI writes it, so the user does not stare at an empty page.
+    When it ends, it RETURNS the whole message as a dictionary:
+        {"content": "full text", "tool_calls": [ ... ]}
+    Get it with:  message = yield from stream_model(...)
 
     messages:    the conversation (system prompt included)
     tools:       the tool descriptions from tools.py
     usage:       a Usage object - tokens of this call are added to it
     allow_tools: False = the model must answer with text (used when the
                  tool limit is reached)
+
+    Retries: if something fails BEFORE any text was shown, we wait and try
+    again, like before. If it fails in the middle of the text, we cannot take
+    back what the user already saw, so we stop with an LLMError.
     """
     for attempt in range(1, MAX_ATTEMPTS + 1):
+        result = {"content": "", "tool_calls": {}}
         try:
-            response = client.chat.completions.create(
+            stream = client.chat.completions.create(
                 model=MODEL,
                 messages=messages,
                 tools=tools,
                 tool_choice="auto" if allow_tools else "none",
+                stream=True,
             )
-            usage.add(response.usage)
-            return response.choices[0].message
-
-        # --- errors where trying again can help ---
-        except groq.RateLimitError as error:
-            problem = "Too many requests to the AI (rate limit)."
+            yield from _read_stream(stream, usage, result)
+            return {
+                "content": result["content"],
+                "tool_calls": [result["tool_calls"][i] for i in sorted(result["tool_calls"])],
+            }
+        except groq.GroqError as error:
+            problem, can_retry = _classify(error)
             last_error = error
-        except groq.APITimeoutError as error:
-            problem = f"The AI did not answer in {TIMEOUT_SECONDS:.0f} seconds."
-            last_error = error
-        except groq.APIConnectionError as error:
-            problem = "No connection to the AI service. Check your internet."
-            last_error = error
-        except groq.InternalServerError as error:
-            problem = "The AI service has a temporary problem."
-            last_error = error
-        except groq.BadRequestError as error:
-            # Groq returns 'tool_use_failed' when the model wrote a broken
-            # tool call (invalid output). Asking again usually fixes it.
-            if "tool_use_failed" in str(error):
-                problem = "The AI produced an invalid tool call."
-                last_error = error
-            else:
-                raise LLMError(f"Invalid request to the AI: {error}") from error
-
-        # --- errors where trying again will NOT help ---
-        except groq.AuthenticationError as error:
-            raise LLMError("Wrong or missing GROQ_API_KEY in the .env file.") from error
-        except groq.NotFoundError as error:
-            raise LLMError(f"The model '{MODEL}' does not exist. Check GROQ_MODEL in .env.") from error
-        except groq.APIStatusError as error:
-            raise LLMError(f"AI service error {error.status_code}.") from error
+            text_already_shown = result["content"] != ""
+            if not can_retry or text_already_shown:
+                raise LLMError(problem) from error
 
         if attempt < MAX_ATTEMPTS:
             wait = _wait_seconds(attempt, last_error)
@@ -147,3 +210,16 @@ def call_model(messages, tools, usage, allow_tools=True):
             time.sleep(wait)
 
     raise LLMError(f"{problem} Please try again in a minute.") from last_error
+
+
+def call_model(messages, tools, usage, allow_tools=True):
+    """The same as stream_model, but waits for the whole message (no streaming).
+
+    Returns the message dictionary {"content": ..., "tool_calls": [...]}.
+    """
+    stream = stream_model(messages, tools, usage, allow_tools)
+    while True:
+        try:
+            next(stream)
+        except StopIteration as finished:
+            return finished.value

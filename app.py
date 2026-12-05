@@ -9,44 +9,81 @@ How Streamlit works (the important part):
 - The whole file runs from top to bottom EVERY time the user does something
   (sends a message, clicks a button).
 - Normal variables are lost between runs. What must be remembered (the
-  conversation) is kept in `st.session_state`, a dictionary that survives.
+  conversations) is kept in `st.session_state`, a dictionary that survives.
+
+The parts about bookings (Confirm/Cancel cards, the notification bell, the
+background job for deadlines) are written in ui_parts.py. This file only
+calls them.
 """
+
+import itertools
 
 import streamlit as st
 
-from assistant import ask_assistant
+from assistant import stream_assistant
+from database import get_connection
 from llm import LLMError, Usage
+
 from ui_parts import show_bell, show_cards, start_background_jobs
 
-CURRENT_USER_ID = 1  # "Alex" - a user switcher comes later
 
 st.set_page_config(page_title="KickOff", page_icon="⚽")
-st.title("⚽ KickOff")
-st.caption("AI assistant for booking football fields")
 
-# The every-minute job for game deadlines (started only once per server).
+# Started only once per server, safe to call on every run.
 start_background_jobs()
 
-# The conversation, kept between runs. It also contains the tool calls and
-# tool results, which the AI needs but we do not show on the page.
-if "messages" not in st.session_state:
-    st.session_state.messages = []
 
-if st.button("New chat"):
-    st.session_state.messages = []
+def load_users():
+    """All users from the database as {id: name}."""
+    conn = get_connection()
+    rows = conn.execute("SELECT id, name FROM users ORDER BY id").fetchall()
+    conn.close()
+    return {row["id"]: row["name"] for row in rows}
+
+
+users = load_users()
+if not users:
+    st.error("The database is empty. Run `py seed.py` first.")
+    st.stop()
+
+# --- sidebar: who am I? ---
+# There is no login in this prototype. The switcher shows that every user
+# sees only their own data: user_id is chosen HERE, by our program, and is
+# never something the AI can choose.
+with st.sidebar:
+    user_id = st.selectbox(
+        "👤 You are",
+        options=list(users),
+        format_func=lambda uid: users[uid],
+    )
+    show_bell(user_id)
+    new_chat = st.button("New chat")
+
+# Every user has their own conversation, so switching from Мария to Иван
+# does not mix their chats. {user_id: [messages]}
+if "conversations" not in st.session_state:
+    st.session_state.conversations = {}
+messages = st.session_state.conversations.setdefault(user_id, [])
+if new_chat:
+    messages.clear()
 
 
 def add_message(text):
-    """Add a message from the system (e.g. "✅ Booked: ...") to the chat,
-    so the user sees it and the AI knows about it in the next turn."""
-    st.session_state.messages.append({"role": "assistant", "content": text})
+    """Add a message to the current user's chat (e.g. the result of Confirm).
+
+    It goes into the conversation as an assistant message, so it is shown on
+    the page and the AI knows about it in the next turn.
+    """
+    messages.append({"role": "assistant", "content": text})
 
 
-with st.sidebar:
-    show_bell(CURRENT_USER_ID)
+st.title("⚽ KickOff")
+st.caption(f"AI assistant for booking football fields · you are **{users[user_id]}**")
 
 # 1. Show the conversation so far (only user questions and AI answers).
-for message in st.session_state.messages:
+#    It also contains the tool calls and tool results, which the AI needs but
+#    we do not show on the page.
+for message in messages:
     is_text = message["role"] in ("user", "assistant") and not message.get("tool_calls")
     if is_text:
         with st.chat_message(message["role"]):
@@ -59,16 +96,18 @@ if user_text:
     with st.chat_message("user"):
         st.markdown(user_text)
 
-    messages = st.session_state.messages
     length_before = len(messages)
     messages.append({"role": "user", "content": user_text})
     usage = Usage()
 
     with st.chat_message("assistant"):
         try:
+            stream = stream_assistant(messages, usage, user_id)
+            # Until the first words arrive (the AI may be running tools),
+            # show a spinner. Then the text appears as the AI writes it.
             with st.spinner("Searching..."):
-                answer = ask_assistant(messages, usage, CURRENT_USER_ID)
-            st.markdown(answer)
+                first_piece = next(stream, "")
+            st.write_stream(itertools.chain([first_piece], stream))
         except LLMError as error:
             # A problem we know how to explain (rate limit, timeout, wrong key...)
             st.error(str(error))
@@ -80,6 +119,5 @@ if user_text:
     # Cost of this answer, small and grey under the chat.
     st.caption(f"💰 {usage.summary()}")
 
-# 3. Cards waiting for Confirm / Cancel - last, so a card the AI just
-#    proposed appears under its answer.
-show_cards(CURRENT_USER_ID, add_message)
+# 3. Cards waiting for Confirm / Cancel (from ui_parts.py).
+show_cards(user_id, add_message)
