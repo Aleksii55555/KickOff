@@ -159,7 +159,14 @@ _collection_hash = None
 
 
 def get_collection():
-    """The Chroma collection, built from the documents if they changed."""
+    """The Chroma collection for the current documents, built if needed.
+
+    Every version of the documents gets its own collection, named after the
+    hash: field_rules_<hash>. If it already exists, the index is ready. If the
+    documents changed, the name is new, so we build a new collection and then
+    delete the old ones. (Deleting a collection and creating it again under
+    the SAME name right away is not reliable in Chroma: it failed in Docker.)
+    """
     global _collection, _collection_hash
     current_hash = documents_hash()
     if _collection is not None and _collection_hash == current_hash:
@@ -170,28 +177,32 @@ def get_collection():
     client = chromadb.PersistentClient(
         path=CHROMA_DIR, settings=chromadb.Settings(anonymized_telemetry=False)
     )
-    collection = client.get_or_create_collection(
-        COLLECTION_NAME, metadata={"hnsw:space": "cosine"}, embedding_function=None
-    )
-    stored_hash = (collection.metadata or {}).get("docs_hash")
+    name = f"{COLLECTION_NAME}_{current_hash[:16]}"
+    existing = {c.name if hasattr(c, "name") else c for c in client.list_collections()}
 
-    if stored_hash != current_hash or collection.count() == 0:
+    if name in existing and client.get_collection(name, embedding_function=None).count() > 0:
+        collection = client.get_collection(name, embedding_function=None)
+    else:
         print("   [rag] The documents changed, building the index...")
         chunks = read_documents()
-        vectors = embed([chunk_for_embedding(c) for c in chunks])  # before deleting: Ollama may be down
-        client.delete_collection(COLLECTION_NAME)
-        collection = client.create_collection(
-            COLLECTION_NAME,
-            metadata={"hnsw:space": "cosine", "docs_hash": current_hash},
-            embedding_function=None,
+        vectors = embed([chunk_for_embedding(c) for c in chunks])  # first: Ollama may be down
+        collection = client.get_or_create_collection(
+            name, metadata={"hnsw:space": "cosine"}, embedding_function=None
         )
-        collection.add(
+        collection.upsert(
             ids=[c["id"] for c in chunks],
             embeddings=vectors,
             documents=[c["text"] for c in chunks],
             metadatas=[{"field": c["field"], "document": c["document"], "section": c["section"]} for c in chunks],
         )
         print(f"   [rag] Index ready: {len(chunks)} sections.")
+        # Clean up the indexes of older versions of the documents.
+        for old_name in existing:
+            if old_name.startswith(COLLECTION_NAME) and old_name != name:
+                try:
+                    client.delete_collection(old_name)
+                except Exception:
+                    pass  # only cleaning up; the new index is already working
 
     _collection, _collection_hash = collection, current_hash
     return collection
