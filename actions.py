@@ -71,6 +71,19 @@ def _load_slot(conn, slot_id):
     ).fetchone()
 
 
+SLOT_NOT_AVAILABLE = "This slot is not available. Search for free slots again."
+
+
+def _check_slot_available(slot):
+    """A slot can be proposed only if it exists, is free and is in the future.
+
+    All three cases give the SAME answer. Otherwise someone could type slot
+    numbers ("book slot 57") and learn which slots exist and which are taken.
+    """
+    if slot is None or slot["status"] != "free" or slot["start_time"] <= _now():
+        raise ActionError(SLOT_NOT_AVAILABLE)
+
+
 def _save_pending(conn, user_id, action, params, card):
     """Save a proposed action and return its card (with the new action_id)."""
     now = datetime.now()
@@ -107,12 +120,7 @@ def propose_book_field(user_id, slot_id):
     conn = get_connection()
     try:
         slot = _load_slot(conn, slot_id)
-        if slot is None:
-            raise ActionError("There is no slot with this id. Search for free slots again.")
-        if slot["status"] != "free":
-            raise ActionError("This slot is not free any more. Search again.")
-        if slot["start_time"] <= _now():
-            raise ActionError("This slot is in the past.")
+        _check_slot_available(slot)
 
         price = slot["price_per_hour"] * _hours(slot)  # from the DATABASE, never from the AI
         card = {
@@ -260,10 +268,7 @@ def _game_deadline(start_time):
 
 
 def _check_can_create(slot, players):
-    if slot is None:
-        raise ActionError("There is no slot with this id. Search for free slots again.")
-    if slot["status"] != "free":
-        raise ActionError("This slot is not free any more. Search again.")
+    _check_slot_available(slot)
     start = datetime.strptime(slot["start_time"], TIME_FORMAT)
     if start - datetime.now() < timedelta(hours=MIN_HOURS_BEFORE_START):
         raise ActionError("This slot starts too soon to collect players. Choose a later slot.")
@@ -451,7 +456,10 @@ def confirm_action(action_id, user_id):
                 if row is None or row["user_id"] != user_id:
                     raise ActionError("This action does not exist.")
                 if row["status"] != "pending":
-                    raise ActionError("This action was already handled.")
+                    # Usually a double click: the first click already did the work.
+                    # already_handled tells the website not to post anything.
+                    return {"ok": False, "already_handled": True,
+                            "message": "This action was already handled."}
                 if row["expires_at"] <= _now():
                     conn.execute("UPDATE pending_actions SET status = 'expired' WHERE id = ?", (action_id,))
                     return {"ok": False, "message": "This card has expired. Ask the assistant again."}
@@ -474,15 +482,20 @@ def confirm_action(action_id, user_id):
 
 
 def reject_action(action_id, user_id):
-    """The user pressed Cancel on the card."""
+    """The user pressed Dismiss on the card.
+
+    Returns True if the card was still waiting and is now dismissed, False if
+    it was already handled (e.g. a double click), so nothing is posted twice.
+    """
     conn = get_connection()
     with conn:
-        conn.execute(
+        changed = conn.execute(
             "UPDATE pending_actions SET status = 'rejected' "
             "WHERE id = ? AND user_id = ? AND status = 'pending'",
             (action_id, user_id),
-        )
+        ).rowcount
     conn.close()
+    return changed > 0
 
 
 def list_pending(user_id):
