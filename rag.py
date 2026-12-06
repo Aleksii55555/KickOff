@@ -46,7 +46,7 @@ GENERAL = "KickOff"  # the "field" name of the general KickOff rules
 # How many chunks we give to the AI, at most.
 TOP_K = 4
 # Cosine similarity from 0 (unrelated) to 1 (same meaning). Chunks below this
-# are not about the question. Chosen by trying real questions (see DEFENSE.md):
+# are not about the question. Chosen by trying real questions:
 # real questions score 0.57-0.72, off-topic ones 0.30-0.53.
 MIN_SIMILARITY = 0.55
 

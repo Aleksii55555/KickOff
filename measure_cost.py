@@ -1,6 +1,6 @@
 """
 measure_cost.py - how many tokens a follow-up question costs, with and without
-the shorter history (step 10). The numbers go into DEFENSE.md.
+the shorter history (step 10).
 
 Run (needs GROQ_API_KEY and Ollama):
     py measure_cost.py
