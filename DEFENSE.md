@@ -138,7 +138,7 @@ From step 5 two people work at the same time. To avoid editing the same files:
 
 **The AI can only propose.** The AI has the tool `propose_book_field(slot_id)`. It does NOT book.
 It checks the slot, reads the price from the database and saves a row in `pending_actions`
-(status `pending`, valid 10 minutes). The website shows this row as a card with Confirm / Cancel.
+(status `pending`, valid 10 minutes). The website shows this row as a card with Confirm / Dismiss.
 
 **Only a click books.** `confirm_action()` is NOT a tool, the AI cannot call it. Only the
 Confirm button calls it. It checks everything again on the server:
@@ -722,3 +722,21 @@ took the second half as a habit for every answer about free slots.
 
 The data was never at risk: the server creates cards only through the propose tools and books only
 after Confirm. This was a wrong TEXT, and wrong text damages trust too.
+
+---
+
+## Fixes after testing the website by hand
+
+Tested by Programmer A. Tests: `tests/test_chat_page.py` (with a fake AI, no key needed).
+
+| Problem | Cause | Fix |
+|---|---|---|
+| 3 quick messages: the middle one vanished, the first got no answer, a 60 s spinner | Streamlit stops the running script when the user does something new, so the answer in progress was cut off | One turn at a time (`app.py`): sending only saves the message as `turn`; the page is drawn again with the message box, the user switcher, New chat and the card buttons **disabled**, the AI answers, then the page is drawn once more with everything enabled |
+| `![x](https://evil.example/t.png)` showed a real image | Markdown images load by themselves, without a click. After a successful prompt injection the AI could put user data in such an address | `safe_markdown()` (`guardrails.py`) escapes `![` in every text shown: messages, answers while they stream, cards, notifications. Links stay (they load nothing until clicked; Streamlit already turns `javascript:` into `#`) |
+| English questions got Bulgarian answers | Everything else the AI sees is Bulgarian (fields, tool results, documents) | Our code decides the language (Cyrillic vs Latin words, `reply_language()`) and says it in the last system message. That message changes every call anyway, so prompt caching still works |
+| The AI showed `slot_id` numbers; "book slot 57" said whether it is taken | Ids are in the tool results; different errors for "no such slot" and "taken" | Prompt: never show internal ids. Server: missing, taken and past slots give the same answer (`SLOT_NOT_AVAILABLE`) |
+| "Cancelled. Nothing was changed." under "✅ Cancelled your booking" | The card button was called Cancel, also on "Cancel a booking" cards | The button is **Dismiss**: "✖ Dismissed the card …". Nothing is posted if the card was already handled |
+| Double click on Confirm: one booking, plus "❌ already handled" | The second click ran Confirm again | `confirm_action` returns `already_handled`, and the card posts nothing for it |
+| A new message made a waiting card disappear | Cards were drawn after the new answer; during the answer they were not on the page (and an interrupted run never drew them) | Cards are drawn before the new turn, so they stay visible (disabled) while the AI answers |
+| Typing over 500 characters lost the text | Only the server checked the length | `max_chars` in the message box stops typing at the limit. A rejected message (e.g. too many per minute) is shown back to copy |
+| "Петъчна игра" was on a Tuesday | Seed dates move with today, the name did not | Renamed to "Игра за начинаещи в Лозенец" |

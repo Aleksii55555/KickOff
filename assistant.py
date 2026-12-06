@@ -16,6 +16,7 @@ How one turn works:
 All talking to the AI provider happens in llm.py.
 """
 
+import re
 import sys
 from datetime import datetime, timedelta
 
@@ -63,7 +64,11 @@ Rules:
   and offer the fields we do have.
 - For field_name always pass the neighbourhood in Bulgarian Cyrillic, even if the user wrote
   it in Latin letters (e.g. "Liulin" or "Ljulin" -> "Люлин", "Mladost" -> "Младост").
-- Answer in the language of the user's last message. If it is Bulgarian, answer in Bulgarian (NOT Russian).
+- Answer in the language named in the LAST system message (the language of the user's last message).
+  If it is Bulgarian, answer in Bulgarian (NOT Russian). Tool results and documents are in Bulgarian:
+  in an English answer, translate their content, but keep field names and addresses as they are.
+- Never show internal ids (slot_id, game_id, booking_id, action_id) or other technical names to the user.
+  Describe slots, games and bookings by field, day and time.
 - Short follow-ups like "а в неделя?" or "а по-късно?" change only that part of the previous request.
   Keep everything else (number of players, time of day, field) and search again.
 - Use the "day" field from the tool results for weekday names. Do not calculate weekdays yourself.
@@ -85,21 +90,41 @@ Rules:
 - Keep answers short. Do not translate field names and addresses."""
 
 
-def clock_message():
+def reply_language(text):
+    """'Bulgarian' or 'English': the alphabet most WORDS of the text use.
+
+    The AI often answered English questions in Bulgarian, because everything
+    else it sees (field names, tool results, documents) is in Bulgarian. So our
+    code decides the language and tells the AI, instead of leaving it to guess.
+    Words, not letters: in "Искам Arena Mladost в петък" the long Latin field
+    name has more letters than the Bulgarian words around it.
+    """
+    cyrillic = len(re.findall(r"[Ѐ-ӿ]+", text or ""))
+    latin = len(re.findall(r"[A-Za-z]+", text or ""))
+    return "English" if latin > cyrillic else "Bulgarian"
+
+
+def clock_message(messages=()):
     """Today's date and time, sent as the LAST message of every request.
 
     The AI does not know today's date, so we tell it. Without this it cannot
     understand "tomorrow" or "on Friday". A small calendar of the next 7 days
     means the AI does not have to work out by itself which date is "Sunday".
+
+    It also says in which language to answer. This message changes on every
+    call anyway, so adding to it does not spoil the caching of the system prompt.
     """
     now = datetime.now()
     calendar = "\n".join(
         (now + timedelta(days=i)).strftime("- %A %Y-%m-%d") for i in range(8)
     )
+    user_texts = [m["content"] for m in messages if m["role"] == "user"]
+    language = reply_language(user_texts[-1] if user_texts else "")
     return {
         "role": "system",
         "content": f"Today is {now.strftime('%A, %Y-%m-%d')}, the time is {now.strftime('%H:%M')}.\n"
-        f"The next days are:\n{calendar}",
+        f"The next days are:\n{calendar}\n"
+        f"The user's last message is in {language}. Write your whole answer in {language}.",
     }
 
 
@@ -149,7 +174,7 @@ def stream_assistant(messages, usage, user_id):
         message = yield from stream_model(
             [{"role": "system", "content": system_prompt()}]
             + shorten_history(messages, KEEP_FULL_TURNS)
-            + [clock_message()],
+            + [clock_message(messages)],
             TOOLS,
             usage,
             allow_tools=tool_calls_used < MAX_TOOL_CALLS,  # limit reached -> text only

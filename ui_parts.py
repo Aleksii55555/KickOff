@@ -14,44 +14,52 @@ import threading
 import streamlit as st
 
 from actions import confirm_action, list_pending, reject_action
+from guardrails import safe_markdown
 from notifications import get_notifications, mark_all_read, unread_count
 from scheduler import run_forever
 
 BELL_REFRESH_SECONDS = 30
 
 
-def show_cards(user_id, on_result):
-    """Draw this user's pending cards with Confirm / Cancel.
+def show_cards(user_id, on_result, disabled=False):
+    """Draw this user's pending cards with Confirm / Dismiss.
 
     The cards are read from the DATABASE, not from the AI's text, so what the
     user sees is exactly what the server will do (and the price is the real one).
 
     After a click we call on_result(text), e.g. on_result("✅ Booked: ..."),
     so app.py adds the text to the chat and the AI knows about it.
+
+    disabled=True while the AI is answering: the cards stay visible, but a
+    click cannot interrupt the answer.
     """
 
     # Button callbacks run BEFORE the page is drawn again, so the message
     # from on_result is already in the chat when the page appears.
     def confirm(action_id):
         result = confirm_action(action_id, user_id)
+        if result.get("already_handled"):
+            return  # a double click: the first click already posted the result
         on_result(("✅ " if result["ok"] else "❌ ") + result["message"])
 
-    def cancel(action_id):
-        reject_action(action_id, user_id)
-        on_result("Cancelled. Nothing was changed.")
+    def dismiss(action_id, title):
+        # "Dismissed", not "Cancelled": on a "Cancel a booking" card the word
+        # "Cancelled" would read as if the booking was cancelled.
+        if reject_action(action_id, user_id):
+            on_result(f"✖ Dismissed the card \"{title}\". Nothing was changed.")
 
     for card in list_pending(user_id):
         action_id = card["action_id"]
         with st.container(border=True):
-            st.markdown(f"**{card['title']}**")
+            st.markdown(f"**{safe_markdown(card['title'])}**")
             for label, value in card["details"].items():
-                st.markdown(f"{label}: **{value}**")
+                st.markdown(safe_markdown(f"{label}: **{value}**"))
             st.caption(f"Valid until {card['expires_at'][-5:]}")
             left, right = st.columns(2)
-            left.button("✅ Confirm", key=f"confirm_{action_id}", type="primary",
+            left.button("✅ Confirm", key=f"confirm_{action_id}", type="primary", disabled=disabled,
                         on_click=confirm, args=(action_id,), width="stretch")
-            right.button("✖ Cancel", key=f"cancel_{action_id}",
-                         on_click=cancel, args=(action_id,), width="stretch")
+            right.button("✖ Dismiss", key=f"dismiss_{action_id}", disabled=disabled,
+                         on_click=dismiss, args=(action_id, card["title"]), width="stretch")
 
 
 def show_bell(user_id):
@@ -73,7 +81,7 @@ def _bell(user_id):
     if seen_key in st.session_state:
         for item in reversed(items):
             if item["id"] > st.session_state[seen_key] and not item["is_read"]:
-                st.toast(item["text"], icon="🔔")
+                st.toast(safe_markdown(item["text"]), icon="🔔")
     st.session_state[seen_key] = newest
 
     title = f"🔔 Notifications ({count} new)" if count else "🔔 Notifications"
@@ -82,7 +90,7 @@ def _bell(user_id):
             st.caption("No notifications yet.")
         for item in items:
             marker = "🆕 " if not item["is_read"] else ""
-            st.markdown(f"{marker}{item['text']}")
+            st.markdown(safe_markdown(f"{marker}{item['text']}"))
             st.caption(item["created_at"])
         if count:
             st.button("Mark all as read", key=f"read_all_{user_id}",

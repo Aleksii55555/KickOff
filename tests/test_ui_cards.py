@@ -45,13 +45,28 @@ def test_card_shows_the_real_price_and_confirm_books(db):
     assert len(app.button) == 0  # the card is gone
 
 
-def test_cancel_books_nothing(db):
+def test_dismiss_books_nothing(db):
     slot = search_free_slots()[0]
     propose_book_field(1, slot["slot_id"])
 
     app = open_page()
-    app.button[1].click().run()  # "Cancel"
+    app.button[1].click().run()  # "Dismiss"
 
+    assert "Dismissed" in app.session_state.chat[0]
     assert "Nothing was changed" in app.session_state.chat[0]
     status = db.execute("SELECT status FROM slots WHERE id = ?", (slot["slot_id"],)).fetchone()[0]
     assert status == "free"
+
+
+def test_disabled_cards_cannot_be_clicked():
+    propose_book_field(1, search_free_slots()[0]["slot_id"])
+
+    def busy_page():
+        import streamlit as st
+
+        from ui_parts import show_cards
+        show_cards(1, print, disabled=True)
+
+    app = AppTest.from_function(busy_page)
+    app.run()
+    assert all(button.disabled for button in app.button)

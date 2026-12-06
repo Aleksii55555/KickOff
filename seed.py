@@ -71,9 +71,11 @@ def seed():
 
     # --- open games ---
     # (field_id, days from tomorrow, hour, organizer_id, name, level, joined)
+    # The dates move with today, so the names must not mention a weekday
+    # ("Петъчна игра" ended up on a Tuesday).
     games = [
         (1, 0, 19, 2, "Вечерен мач", "intermediate", 7),
-        (2, 1, 20, 3, "Петъчна игра в Лозенец", "beginner", 10),
+        (2, 1, 20, 3, "Игра за начинаещи в Лозенец", "beginner", 10),
         (1, 2, 18, 4, "Бързо и приятелски", "advanced", 4),
         (3, 3, 19, 2, "Малък мач в Люлин", "beginner", 6),
     ]

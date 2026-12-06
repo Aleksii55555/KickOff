@@ -33,7 +33,7 @@ You are **Алекс**.
 ## 3. Booking with Confirm (1 min)
 
 - `Запази първия свободен час`
-  -> a card with field, day, hour and price, and the buttons **Confirm** / **Cancel**.
+  -> a card with field, day, hour and price, and the buttons **Confirm** / **Dismiss**.
 - Say: "The AI cannot book. It only proposes. The server checks again that the slot
   is still free, takes the price from the database, and books in one transaction."
 - Press **Confirm** -> "✅ Booked: ..." appears in the chat.
