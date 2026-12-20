@@ -50,7 +50,7 @@ def show_cards(user_id, on_result, disabled=False):
 
     for card in list_pending(user_id):
         action_id = card["action_id"]
-        with st.container(border=True):
+        with st.container(border=True, key=f"card_{action_id}"):  # key: styled in ui_style.py
             st.markdown(f"**{safe_markdown(card['title'])}**")
             for label, value in card["details"].items():
                 st.markdown(safe_markdown(f"{label}: **{value}**"))

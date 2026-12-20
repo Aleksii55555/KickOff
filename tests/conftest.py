@@ -20,8 +20,9 @@ from database import get_connection  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def fresh_db():
-    """A new database with the normal test data before every test."""
-    seed.seed()
+    """A new database with the normal test data before every test.
+    (Without January/February: see test_setup.py for that.)"""
+    seed.seed(winter=False)
     yield
 
 

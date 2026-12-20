@@ -20,6 +20,7 @@ import re
 import sys
 from datetime import datetime, timedelta
 
+from accounts import profile_for_ai
 from database import get_connection
 from llm import stream_model
 from tools import TOOLS, run_tool
@@ -104,15 +105,17 @@ def reply_language(text):
     return "English" if latin > cyrillic else "Bulgarian"
 
 
-def clock_message(messages=()):
+def clock_message(messages=(), profile=""):
     """Today's date and time, sent as the LAST message of every request.
 
     The AI does not know today's date, so we tell it. Without this it cannot
     understand "tomorrow" or "on Friday". A small calendar of the next 7 days
     means the AI does not have to work out by itself which date is "Sunday".
 
-    It also says in which language to answer. This message changes on every
-    call anyway, so adding to it does not spoil the caching of the system prompt.
+    It also says in which language to answer, and what the user's profile
+    says (level, home field - see accounts.profile_for_ai). This message
+    changes on every call anyway, so adding to it does not spoil the caching
+    of the system prompt.
     """
     now = datetime.now()
     calendar = "\n".join(
@@ -124,7 +127,8 @@ def clock_message(messages=()):
         "role": "system",
         "content": f"Today is {now.strftime('%A, %Y-%m-%d')}, the time is {now.strftime('%H:%M')}.\n"
         f"The next days are:\n{calendar}\n"
-        f"The user's last message is in {language}. Write your whole answer in {language}.",
+        f"The user's last message is in {language}. Write your whole answer in {language}."
+        + (f"\nAbout the user (from their profile, not from the chat):\n{profile}" if profile else ""),
     }
 
 
@@ -167,6 +171,7 @@ def stream_assistant(messages, usage, user_id):
     user_id:  the logged-in user. It comes from OUR program, never from the AI.
     """
     tool_calls_used = 0
+    profile = profile_for_ai(user_id)
 
     while True:
         # `yield from` passes every text piece on to whoever shows it
@@ -174,7 +179,7 @@ def stream_assistant(messages, usage, user_id):
         message = yield from stream_model(
             [{"role": "system", "content": system_prompt()}]
             + shorten_history(messages, KEEP_FULL_TURNS)
-            + [clock_message(messages)],
+            + [clock_message(messages, profile)],
             TOOLS,
             usage,
             allow_tools=tool_calls_used < MAX_TOOL_CALLS,  # limit reached -> text only

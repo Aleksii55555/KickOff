@@ -17,6 +17,8 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 import assistant
+import llm
+import suggestions
 import ui_parts
 from actions import (SLOT_NOT_AVAILABLE, ActionError, confirm_action, propose_book_field,
                      propose_create_game, reject_action)
@@ -42,8 +44,11 @@ def page(monkeypatch):
         yield answer
 
     monkeypatch.setattr(assistant, "stream_assistant", fake_stream_assistant)
+    monkeypatch.setattr(suggestions, "suggest_next",
+                        lambda messages, usage, profile="": f"Next after: {messages[-2]['content']}")
     monkeypatch.setattr(ui_parts, "start_background_jobs", lambda: None)
     app = AppTest.from_file("../app.py", default_timeout=30)
+    app.session_state["user_id"] = ALEX  # signed in (sign-in itself: test_accounts.py)
     app.run()
     assert not app.exception
     return app, calls
@@ -69,6 +74,64 @@ def test_every_message_gets_its_own_answer(page):
     # ... and afterwards the box is enabled again.
     assert "turn" not in app.session_state
     assert not app.chat_input[0].proto.disabled
+
+
+def test_suggestion_is_shown_in_the_empty_message_box(page):
+    app, _ = page
+    assert "E.g." in app.chat_input[0].proto.placeholder  # nothing to guess yet
+
+    app.chat_input[0].set_value("first").run()
+    assert app.chat_input[0].proto.placeholder.startswith("Next after: first")
+    assert "Tab" in app.chat_input[0].proto.placeholder
+
+    app.chat_input[0].set_value("second").run()  # the old guess is replaced
+    assert app.chat_input[0].proto.placeholder.startswith("Next after: second")
+
+
+def test_new_chat_forgets_the_suggestion(page):
+    app, _ = page
+    app.chat_input[0].set_value("first").run()
+    app.button(key="new_chat").click().run()
+    assert "E.g." in app.chat_input[0].proto.placeholder
+
+
+def test_suggestion_text_is_cleaned():
+    assert suggestions._clean('  "Book it for  8pm"\n') == "Book it for 8pm"
+    assert suggestions._clean("„Да, запази го“") == "Да, запази го"
+    assert suggestions._clean("NONE") == ""
+    assert suggestions._clean("") == ""
+    assert suggestions._clean("x" * 500) == ""  # went off track
+
+
+def test_suggestion_error_means_no_suggestion(monkeypatch):
+    def broken(request, usage):
+        raise llm.LLMError("Too many requests to the AI (rate limit).")
+
+    monkeypatch.setattr(suggestions, "complete_text", broken)
+    chat = [{"role": "user", "content": "Free field on Friday?"},
+            {"role": "assistant", "content": "Yes, Arena Mladost at 19:00."}]
+    assert suggestions.suggest_next(chat, llm.Usage()) == ""
+
+
+def test_suggestion_sees_only_the_visible_chat_in_the_users_language(monkeypatch):
+    seen = {}
+
+    def fake(request, usage):
+        seen["request"] = request
+        return "Запази го"
+
+    monkeypatch.setattr(suggestions, "complete_text", fake)
+    chat = [{"role": "user", "content": "Има ли игрище в петък?"},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]},
+            {"role": "tool", "content": "SECRET TOOL RESULT"},
+            {"role": "assistant", "content": "Да, Arena Mladost в 19:00."}]
+    assert suggestions.suggest_next(chat, llm.Usage(), "Their home field is Арена Младост.") == "Запази го"
+    system, transcript = seen["request"]
+    assert "Bulgarian" in system["content"]
+    assert "Their home field is Арена Младост." in system["content"]  # the profile goes in
+    assert "Арена Младост." not in transcript["content"]  # ... as a note, not as part of the chat
+    assert "SECRET TOOL RESULT" not in transcript["content"]
+    assert "Arena Mladost в 19:00" in transcript["content"]
 
 
 def test_message_box_stops_at_the_length_limit(page):

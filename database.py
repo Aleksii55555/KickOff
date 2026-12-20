@@ -58,8 +58,30 @@ def get_connection():
 # are used in later steps, but it is simpler to create everything at once.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
-    id    INTEGER PRIMARY KEY,
-    name  TEXT NOT NULL
+    id             INTEGER PRIMARY KEY,
+    name           TEXT NOT NULL,
+    email          TEXT,               -- lowercase; unique (see the index below)
+    password_hash  TEXT,               -- NULL = signs in only with Google
+    level          TEXT,               -- 'beginner' / 'intermediate' / 'advanced' or NULL
+    home_field     TEXT                -- name of the field closest to the user, or NULL
+);
+
+-- "Remember me" for email + password sign-in: the browser keeps a random
+-- token in a cookie; we keep only its SHA-256 hash, so a copy of the database
+-- cannot be used to sign in.
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash  TEXT PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id),
+    expires_at  TEXT NOT NULL           -- 'YYYY-MM-DD HH:MM'
+);
+
+-- "Forgot password": a 6-digit code sent by email. Only its hash is kept;
+-- it works for RESET_MINUTES and for at most RESET_MAX_TRIES wrong guesses.
+CREATE TABLE IF NOT EXISTS password_resets (
+    user_id     INTEGER PRIMARY KEY REFERENCES users(id),   -- one code per user
+    code_hash   TEXT NOT NULL,
+    expires_at  TEXT NOT NULL,          -- 'YYYY-MM-DD HH:MM:SS'
+    tries       INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS fields (
@@ -127,8 +149,21 @@ CREATE TABLE IF NOT EXISTS notifications (
 """
 
 
+# Columns added to `users` for sign-in and profiles. A database made before
+# them does not have them: create_tables adds them, so it keeps working
+# without `py seed.py`.
+USER_COLUMNS = {"email": "TEXT", "password_hash": "TEXT", "level": "TEXT", "home_field": "TEXT"}
+
+
 def create_tables():
+    """Create the missing tables and columns. Safe to call on every start."""
     conn = get_connection()
     conn.executescript(SCHEMA)
+    existing = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
+    for column, column_type in USER_COLUMNS.items():
+        if column not in existing:
+            conn.execute(f"ALTER TABLE users ADD COLUMN {column} {column_type}")
+    # One account per email (several NULLs are allowed: old users without email).
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email)")
     conn.commit()
     conn.close()

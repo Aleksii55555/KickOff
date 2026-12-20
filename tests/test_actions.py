@@ -185,3 +185,64 @@ def test_search_accepts_normal_arguments():
 
 def test_broken_json_from_the_ai_gives_an_error_not_a_crash():
     assert "error" in json.loads(run_tool("search_free_slots", "{not json", ALEX))
+
+
+# --- the price changed between the card and the click ----------------------------
+
+def set_price(db, slot_id, price):
+    db.execute("UPDATE fields SET price_per_hour = ? WHERE id = (SELECT field_id FROM slots WHERE id = ?)",
+               (price, slot_id))
+    db.commit()
+
+
+def test_new_price_at_confirm_shows_a_new_card_and_books_nothing(db):
+    slot = a_free_slot()
+    old_card = propose_book_field(ALEX, slot["slot_id"])
+    set_price(db, slot["slot_id"], slot["price"] + 30)
+
+    result = confirm_action(old_card["action_id"], ALEX)
+
+    assert not result["ok"]
+    assert "price changed" in result["message"]
+    assert slot_status(db, slot["slot_id"]) == "free"  # the old action did not run
+    assert bookings_of(db, ALEX) == []
+    [new_card] = list_pending(ALEX)  # the old card is gone, a new one is waiting
+    assert new_card["action_id"] == result["new_card"]["action_id"] != old_card["action_id"]
+    assert new_card["details"]["Price"] == f"{slot['price'] + 30:.2f} лв."
+
+    assert confirm_action(new_card["action_id"], ALEX)["ok"]  # the user agrees to the new price
+    assert bookings_of(db, ALEX)[0]["price"] == slot["price"] + 30
+
+
+def test_new_price_for_joining_a_game_shows_a_new_card(db):
+    from actions import propose_join_game
+    card = propose_join_game(ALEX, 1)
+    slot_id = db.execute("SELECT slot_id FROM games WHERE id = 1").fetchone()[0]
+    set_price(db, slot_id, 180)
+
+    result = confirm_action(card["action_id"], ALEX)
+
+    assert not result["ok"] and "new_card" in result
+    assert db.execute("SELECT joined FROM games WHERE id = 1").fetchone()[0] == 7  # nobody joined
+    assert result["new_card"]["details"]["Your share"] == "15.00 лв."  # 180 / 12
+
+
+def test_new_price_for_creating_a_game_shows_a_new_card(db):
+    from actions import propose_create_game
+    slot = a_free_slot()
+    card = propose_create_game(ALEX, slot["slot_id"], "Тестов мач", "beginner", players=3)
+    set_price(db, slot["slot_id"], slot["price"] * 2)
+
+    result = confirm_action(card["action_id"], ALEX)
+
+    assert not result["ok"] and "new_card" in result
+    assert slot_status(db, slot["slot_id"]) == "free"
+    assert db.execute("SELECT COUNT(*) FROM games WHERE name = 'Тестов мач'").fetchone()[0] == 0
+
+
+def test_same_price_confirms_normally(db):
+    slot = a_free_slot()
+    card = propose_book_field(ALEX, slot["slot_id"])
+    set_price(db, slot["slot_id"], slot["price"])  # "changed" to the same value
+
+    assert confirm_action(card["action_id"], ALEX)["ok"]
