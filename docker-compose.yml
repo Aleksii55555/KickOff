@@ -18,6 +18,8 @@ services:
     volumes:
       # The database and the rules index survive a restart of the container.
       - kickoff-data:/app/data
+      # Optional Google sign-in: create .streamlit/secrets.toml, then uncomment:
+      # - ./.streamlit/secrets.toml:/app/.streamlit/secrets.toml:ro
     restart: unless-stopped
 
 volumes:

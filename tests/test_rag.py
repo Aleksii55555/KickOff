@@ -11,9 +11,9 @@ import urllib.request
 import pytest
 
 import rag
-from seed import FIELDS
+from seed import FIELDS, MORE_FIELDS
 
-SEED_FIELD_NAMES = [field[0] for field in FIELDS]
+SEED_FIELD_NAMES = [field[0] for field in FIELDS + MORE_FIELDS]
 
 
 # ------------------------------------------------ without Ollama
@@ -23,11 +23,11 @@ def test_documents_use_the_field_names_from_seed():
     assert fields == set(SEED_FIELD_NAMES) | {rag.GENERAL}
 
 
-def test_every_field_has_the_four_documents():
+def test_every_field_has_the_five_documents():
     chunks = rag.read_documents()
     for field in SEED_FIELD_NAMES:
         documents = {c["document"] for c in chunks if c["field"] == field}
-        assert len(documents) == 4, (field, documents)
+        assert len(documents) == 5, (field, documents)
 
 
 def test_document_is_split_by_section(tmp_path):
@@ -57,6 +57,10 @@ def test_hash_changes_when_a_document_changes(tmp_path):
     ("lozenets", "Спорт Парк Лозенец"),
     ("ЛЮЛИН", "Футболна база Люлин"),
     ("Арена Младост", "Арена Младост"),
+    ("Надежда", "Спорт Парк Надежда"),
+    ("studentski grad", "Кампус Арена Студентски град"),
+    ("Нови Искър", "Игрище Нови Искър"),
+    ("Бояна", "Футболен център Бояна"),
     ("Драгалевци", None),
     ("", None),
 ])

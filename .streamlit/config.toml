@@ -1,0 +1,27 @@
+# The look of the KickOff website: a floodlit night pitch.
+# Colours and fonts are Streamlit's theme; finer details are in ui_style.py.
+
+[theme]
+base = "dark"
+primaryColor = "#b9f227"            # "volt" lime: buttons, focus, links
+backgroundColor = "#0a0f0c"
+secondaryBackgroundColor = "#131c17"
+textColor = "#e6ede8"
+borderColor = "#22302a"
+showWidgetBorder = true
+linkColor = "#b9f227"
+baseRadius = "0.75rem"
+buttonRadius = "0.7rem"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "Barlow Condensed:https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&display=swap"
+headingFontWeights = [800, 700, 700, 700, 700, 700]
+greenColor = "#4ade80"
+
+[theme.sidebar]
+backgroundColor = "#0d1511"
+secondaryBackgroundColor = "#16211b"
+borderColor = "#1d2a23"
+
+[client]
+# Hide the "Deploy" button and developer menu items.
+toolbarMode = "minimal"

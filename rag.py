@@ -126,8 +126,19 @@ def documents_hash(docs_dir=DOCS_DIR):
 
 # --------------------------------------------------------------- embeddings
 
+EMBED_BATCH = 64  # sections per request: hundreds at once can crash Ollama's worker
+
+
 def embed(texts):
-    """Turn texts into vectors with bge-m3 through Ollama's /api/embed."""
+    """Turn texts into vectors with bge-m3 through Ollama's /api/embed.
+    Many texts are sent in batches of EMBED_BATCH."""
+    vectors = []
+    for start in range(0, len(texts), EMBED_BATCH):
+        vectors.extend(_embed_batch(texts[start:start + EMBED_BATCH]))
+    return vectors
+
+
+def _embed_batch(texts):
     request = urllib.request.Request(
         f"{OLLAMA_URL}/api/embed",
         data=json.dumps({"model": EMBED_MODEL, "input": texts}).encode("utf-8"),

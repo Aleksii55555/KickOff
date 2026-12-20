@@ -17,6 +17,7 @@ What this file adds on top of a plain API call:
 """
 
 import os
+import re
 import time
 
 import groq
@@ -111,6 +112,13 @@ def _classify(error):
     if "tool_use_failed" in str(error) + str(getattr(error, "body", "")):
         return "The AI produced an invalid tool call.", True
     if isinstance(error, groq.RateLimitError):
+        # The daily limit (requests or tokens per day): waiting 30 seconds
+        # does not help, so say it at once instead of retrying.
+        text = str(error) + str(getattr(error, "body", ""))
+        if "per day" in text:
+            wait = re.search(r"try again in ((?:\d+h)?(?:\d+m)?[\d.]*\d+s)", text)
+            when = f" Try again in {wait.group(1)}." if wait else " Try again later."
+            return "The AI's daily limit is used up (Groq free tier)." + when, False
         return "Too many requests to the AI (rate limit).", True
     if isinstance(error, groq.APITimeoutError):
         return f"The AI did not answer in {TIMEOUT_SECONDS:.0f} seconds.", True
@@ -216,6 +224,29 @@ def stream_model(messages, tools, usage, allow_tools=True):
             time.sleep(wait)
 
     raise LLMError(f"{problem} Please try again in a minute.") from last_error
+
+
+def complete_text(messages, usage, max_tokens=400):
+    """One short text answer: no tools, no streaming, no retries.
+
+    Used for small extras (like the prompt suggestion), where waiting for
+    retries is not worth it. Raises LLMError if anything goes wrong.
+    """
+    extra = {}
+    if MODEL.startswith("openai/gpt-oss"):
+        # A reasoning model: think little, so the extra call stays fast and cheap.
+        extra["reasoning_effort"] = "low"
+    try:
+        response = client.chat.completions.create(
+            model=MODEL,
+            messages=messages,
+            max_completion_tokens=max_tokens,
+            **extra,
+        )
+    except groq.GroqError as error:
+        raise LLMError(_classify(error)[0]) from error
+    usage.add(response.usage)
+    return response.choices[0].message.content or ""
 
 
 def call_model(messages, tools, usage, allow_tools=True):

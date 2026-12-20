@@ -4,3 +4,4 @@ streamlit
 pydantic
 chromadb
 pytest
+Authlib>=1.3.2
