@@ -1,5 +1,5 @@
 """
-Step 9: deadlines and notifications.
+Deadlines and notifications.
 
 check_games() takes `now` as an argument, so the tests can "jump" into the
 future instead of waiting for a real deadline.

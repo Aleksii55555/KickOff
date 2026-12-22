@@ -1,5 +1,5 @@
 """
-Tests for the shorter history and prompt caching (step 10).
+Tests for the shorter history and prompt caching.
 No API key needed: the AI is replaced by a fake.
 """
 

@@ -1,5 +1,5 @@
 """
-Step 5: the Confirm / Cancel card on a real Streamlit page (no AI needed).
+The Confirm / Cancel card on a real Streamlit page (no AI needed).
 
 AppTest runs a small page with show_cards() and clicks the buttons,
 like a user in the browser would.

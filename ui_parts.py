@@ -1,12 +1,9 @@
 """
-ui_parts.py - parts of the website that belong to the bookings backend:
-confirmation cards, the notifications bell and the background job.
+ui_parts.py - the parts of the website about bookings, called by app.py:
 
-app.py calls these functions, so the backend can grow without changing app.py.
-
-- show_cards            -> step 5
-- show_bell             -> step 9
-- start_background_jobs -> step 9
+- show_cards            - confirmation cards (Confirm / Dismiss)
+- show_bell             - the notifications bell
+- start_background_jobs - the background job for open-game deadlines
 """
 
 import threading

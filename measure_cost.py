@@ -1,6 +1,6 @@
 """
 measure_cost.py - how many tokens a follow-up question costs, with and without
-the shorter history (step 10).
+the shorter history.
 
 Run (needs GROQ_API_KEY and Ollama):
     py measure_cost.py
@@ -9,8 +9,8 @@ A fair A/B test: the AI answers differently every time, so two separate
 conversations cannot be compared. Instead we build ONE conversation (4
 questions), make two identical copies of it, and send the SAME follow-up
 question on each copy:
-    A - the whole history is sent (like before step 10)
-    B - the shorter history is sent (step 10)
+    A - the whole history is sent
+    B - the shorter history is sent
 The only difference between A and B is the history shortening.
 
 Groq's free tier allows only 8,000 tokens per minute, so we pause between
@@ -53,7 +53,7 @@ def main():
     full_copy, short_copy = copy.deepcopy(messages), copy.deepcopy(messages)
 
     print(f"\nA - whole history: {FOLLOW_UP}")
-    assistant.KEEP_FULL_TURNS = 10**6  # never shorten = the old behaviour
+    assistant.KEEP_FULL_TURNS = 10**6  # never shorten
     usage_full = ask(full_copy, FOLLOW_UP)
     print(f"   {usage_full.summary()}")
     print(f"   (pause {PAUSE_SECONDS}s for the rate limit)")

@@ -1,5 +1,5 @@
 """
-Tests for the rules search (step 8).
+Tests for the rules search.
 
 The first group runs everywhere. The second group needs Ollama with bge-m3
 (`ollama pull bge-m3`) and is skipped when Ollama is not running.

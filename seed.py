@@ -189,7 +189,7 @@ def seed(winter=True):
         # Default deadline: 24 hours before the start.
         deadline = datetime.strptime(start, TIME_FORMAT) - timedelta(hours=24)
         # The first game has a deadline in a few minutes - useful to demo
-        # automatic cancellation later (step 7).
+        # automatic cancellation.
         if day == 0:
             deadline = now + timedelta(minutes=5)
 

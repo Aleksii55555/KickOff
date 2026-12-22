@@ -1,5 +1,5 @@
 """
-Step 5: booking a whole field with human approval.
+Booking a whole field with human approval.
 
 The AI can only PROPOSE. These tests check that the server is the one that
 decides: owner, expiry, double clicks, a slot taken in the meantime, prices.

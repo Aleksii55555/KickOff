@@ -1,5 +1,5 @@
 """
-Step 7: open games - join, create, cancel - and the last free place.
+Open games - join, create, cancel - and the last free place.
 
 Seed games (see seed.py):
     1  Арена Младост,      tomorrow 19:00,  organizer Мария (2),  7/12, deadline in 5 minutes

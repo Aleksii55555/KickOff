@@ -1,5 +1,5 @@
 """
-Step 11: harmful text hidden in game names (indirect prompt injection).
+Harmful text hidden in game names (indirect prompt injection).
 
 Game names are written by users and later shown to OTHER users' AI.
 """
