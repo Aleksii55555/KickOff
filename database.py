@@ -54,8 +54,7 @@ def get_connection():
     return conn
 
 
-# All tables of the project. Some of them (pending_actions, notifications)
-# are used in later steps, but it is simpler to create everything at once.
+# All tables of the project.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     id             INTEGER PRIMARY KEY,

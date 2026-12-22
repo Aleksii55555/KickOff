@@ -27,7 +27,7 @@ def _to_dicts(rows):
     result = []
     for row in rows:
         item = dict(row)
-        # Game names are written by users and go to the AI -> clean them (step 11).
+        # Game names are written by users and go to the AI -> clean them.
         for key in ("name", "game_name"):
             if key in item:
                 item[key] = clean_for_ai(item[key])
@@ -150,7 +150,7 @@ def get_my_bookings(user_id):
 
 
 # ---------------------------------------------------------------------------
-# Alternatives (step 10): when nothing matches, the CODE looks for the closest
+# Alternatives: when nothing matches, the CODE looks for the closest
 # options, so the AI does not have to guess and spend more tool calls.
 # ---------------------------------------------------------------------------
 

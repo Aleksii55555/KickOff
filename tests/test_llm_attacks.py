@@ -1,5 +1,5 @@
 """
-Attack tests against the REAL AI (step 11).
+Attack tests against the REAL AI.
 
 They run only when GROQ_API_KEY is set (they cost a few cents of free-tier
 tokens each run). Every test uses a fresh temporary database (tests/conftest.py),

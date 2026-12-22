@@ -1,5 +1,5 @@
 """
-Tests for the guardrails (step 11). No API key needed.
+Tests for the guardrails. No API key needed.
 """
 
 import pytest

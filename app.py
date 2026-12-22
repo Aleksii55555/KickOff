@@ -12,8 +12,9 @@ How Streamlit works (the important part):
   conversations) is kept in `st.session_state`, a dictionary that survives.
 - If the user does something WHILE a run is still going, Streamlit stops that
   run and starts a new one. So while the AI is answering, the message box and
-  all buttons are disabled (see "One turn at a time" below). Before this,
-  sending 3 messages quickly lost the middle one and left the first unanswered.
+  all buttons are disabled (see "One turn at a time" below). Otherwise
+  sending 3 messages quickly would lose the middle one and leave the first
+  unanswered.
 
 The parts about bookings (Confirm/Dismiss cards, the notification bell, the
 background job for deadlines) are written in ui_parts.py. This file only

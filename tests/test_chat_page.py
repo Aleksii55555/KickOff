@@ -1,16 +1,14 @@
 """
-Fixes found by testing the website by hand. No API key needed: the AI is
-replaced by a fake that answers instantly.
+Tests for the chat page. No API key needed: the AI is replaced by a fake that
+answers instantly.
 
-- Messages sent quickly were lost: a new message stopped the answer that was
-  still running. Now one turn runs at a time and the message box is disabled.
-- Images in chat messages loaded from any outside address.
-- English questions got Bulgarian answers.
-- Typing slot numbers showed which slots exist and which are taken.
-- Double clicks posted "already handled", and dismissing a cancellation card
-  said "Cancelled", which read as if the booking was cancelled.
-- The message box did not stop at the length limit.
-- A seed game called "Петъчна игра" fell on a Tuesday.
+- One turn runs at a time: the message box is disabled during an answer.
+- Images in chat messages are not loaded from outside addresses.
+- The answer is in the language of the question.
+- Typing slot numbers does not show which slots exist or are taken.
+- A double click on a card is handled only once.
+- The message box stops at the length limit.
+- The names of the seed games do not mention a weekday.
 """
 
 import pytest

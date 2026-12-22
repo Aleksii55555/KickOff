@@ -240,7 +240,7 @@ def _proposal(card):
 
 # tool name -> (argument model, function that runs it with (args, user_id))
 HANDLERS = {
-    # find_... = search + closest alternatives when nothing matches (step 10)
+    # find_... = search + closest alternatives when nothing matches
     "search_free_slots": (SearchFreeSlotsArgs, lambda a, uid: find_free_slots(**a)),
     "search_open_games": (SearchOpenGamesArgs, lambda a, uid: find_open_games(**a)),
     # user_id comes from the program, NOT from the AI:

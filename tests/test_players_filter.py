@@ -1,8 +1,6 @@
 """
-Bug fix: a group of 12 was offered Футболна база Люлин, which takes only 10.
-
-search_free_slots now has `players`: fields that are too small are left out,
-also from the alternatives.
+The `players` filter of search_free_slots: fields that are too small for the
+group are left out, also from the alternatives.
 Fields: Арена Младост 12, Спорт Парк Лозенец 12, Футболна база Люлин 10.
 """
 

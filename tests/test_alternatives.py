@@ -1,5 +1,5 @@
 """
-Step 10: when nothing matches, the code (not the AI) finds the closest options.
+When nothing matches, the code (not the AI) finds the closest options.
 
 The tests make the situation exact: they book everything at the wanted time,
 so we know which alternative must come first.

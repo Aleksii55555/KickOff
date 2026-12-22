@@ -1,5 +1,5 @@
 """
-Tests for streaming (step 6). They use a FAKE Groq client, so they run
+Tests for streaming. They use a FAKE Groq client, so they run
 without an API key and without internet.
 """
 
